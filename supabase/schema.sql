@@ -279,9 +279,15 @@ create policy venda_itens_ver on public.venda_itens for select to authenticated
             and (v.vendedor_id = auth.uid() or v.vendedor_cad_id in (select public.meus_vendedores()))));
 
 -- Clientes: toda a equipe cadastra e edita
-drop policy if exists clientes_tudo on public.clientes;
-create policy clientes_tudo on public.clientes for all to authenticated
-  using (public.eh_membro(loja_id)) with check (public.eh_membro(loja_id));
+drop policy if exists clientes_tudo    on public.clientes;
+drop policy if exists clientes_ver     on public.clientes;
+drop policy if exists clientes_criar   on public.clientes;
+drop policy if exists clientes_editar  on public.clientes;
+drop policy if exists clientes_apagar  on public.clientes;
+create policy clientes_ver    on public.clientes for select to authenticated using (public.eh_membro(loja_id));
+create policy clientes_criar  on public.clientes for insert to authenticated with check (public.eh_membro(loja_id));
+create policy clientes_editar on public.clientes for update to authenticated using (public.eh_membro(loja_id)) with check (public.eh_membro(loja_id));
+create policy clientes_apagar on public.clientes for delete to authenticated using (public.eh_gerente(loja_id));   -- vendedor não apaga cliente
 
 -- Despesas: só o dono
 drop policy if exists despesas_dono on public.despesas;
@@ -321,15 +327,31 @@ begin
   return v_id;
 end $$;
 
+-- Tentativas erradas de código de convite (trava quem tenta adivinhar o código de outra loja)
+create table if not exists public.convite_tentativas (
+  user_id  uuid not null references auth.users(id) on delete cascade,
+  momento  timestamptz not null default now()
+);
+create index if not exists convite_tentativas_idx on public.convite_tentativas (user_id, momento);
+alter table public.convite_tentativas enable row level security;   -- sem regra: só as funções do banco mexem
+
+-- Código errado devolve null (o app mostra "código inválido"): assim a tentativa fica registrada.
 create or replace function public.entrar_com_convite(p_codigo text, p_seu_nome text)
 returns uuid language plpgsql security definer set search_path = public as $$
 declare v_loja uuid;
 begin
   if auth.uid() is null then raise exception 'Faça login novamente.'; end if;
+  if (select count(*) from convite_tentativas where user_id = auth.uid() and momento > now() - interval '1 hour') >= 10 then
+    raise exception 'Muitas tentativas com código errado. Espere 1 hora e peça o código de novo para o dono da loja.';
+  end if;
   select id into v_loja from lojas where codigo_convite = upper(trim(p_codigo));
-  if v_loja is null then raise exception 'Código de convite inválido.'; end if;
+  if v_loja is null then
+    insert into convite_tentativas (user_id) values (auth.uid());
+    delete from convite_tentativas where momento < now() - interval '1 day';
+    return null;
+  end if;
   insert into membros (loja_id, user_id, nome, papel)
-    values (v_loja, auth.uid(), coalesce(nullif(trim(p_seu_nome), ''), 'Vendedor'), 'vendedor')
+    values (v_loja, auth.uid(), left(coalesce(nullif(trim(p_seu_nome), ''), 'Vendedor'), 60), 'vendedor')
     on conflict (loja_id, user_id) do nothing;
   return v_loja;
 end $$;
@@ -374,7 +396,7 @@ begin
       nome = trim(p_produto->>'nome'),
       categoria = nullif(trim(p_produto->>'categoria'), ''),
       marca = nullif(trim(p_produto->>'marca'), ''),
-      custo = coalesce((p_produto->>'custo')::numeric, 0),
+      custo = case when eh_dono(p_loja) and p_produto ? 'custo' then coalesce((p_produto->>'custo')::numeric, 0) else custo end,  -- gerente não vê nem muda o custo
       preco = coalesce((p_produto->>'preco')::numeric, 0),
       ativo = true,
       updated_at = now()
@@ -981,6 +1003,16 @@ begin
   return n;
 end $$;
 
+-- ---------- Custos (só o dono) -----------------------------------------
+-- O custo das peças é escondido de gerente e vendedor nas consultas diretas (veja Permissões).
+-- O dono pega por aqui.
+create or replace function public.custos_produtos(p_loja uuid)
+returns table (produto_id uuid, custo numeric) language plpgsql stable security definer set search_path = public as $$
+begin
+  if not eh_dono(p_loja) then raise exception 'Só o dono vê o custo das peças.'; end if;
+  return query select p.id, p.custo from produtos p where p.loja_id = p_loja;
+end $$;
+
 -- ---------- Permissões -----------------------------------------------
 
 revoke all on all tables in schema public from anon;
@@ -991,3 +1023,14 @@ revoke execute on all functions in schema public from public;
 revoke execute on all functions in schema public from anon;
 grant execute on all functions in schema public to authenticated;
 grant execute on function public.registrar_entradas(text, jsonb) to anon;   -- o robô do contador entra sem login
+
+-- Custo e lucro: nenhuma consulta direta lê essas colunas (nem o dono; ele usa custos_produtos e o painel).
+-- Isso fecha a brecha de gerente ou vendedor verem o custo pela API, mesmo sem o botão na tela.
+revoke select on public.produtos    from authenticated;
+revoke select on public.vendas      from authenticated;
+revoke select on public.venda_itens from authenticated;
+grant select (id, loja_id, nome, categoria, marca, preco, ativo, created_at, updated_at) on public.produtos to authenticated;
+grant select (id, loja_id, numero, data, canal, cliente_id, vendedor_id, vendedor_cad_id, vendedor_nome, comissao,
+              subtotal, desconto, total, pecas, forma_pagamento, parcelas, status, observacao, cancelada_em, created_at)
+  on public.vendas to authenticated;
+grant select (id, loja_id, venda_id, produto_id, variacao_id, descricao, quantidade, preco_unit, total) on public.venda_itens to authenticated;

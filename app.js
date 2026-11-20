@@ -171,6 +171,11 @@
       [/permission denied|row-level security/i, 'Você não tem permissão para fazer isso.']
     ];
     for (const [re, txt] of mapa) if (re.test(m)) return txt;
+    // Mensagem técnica do banco (nome de tabela, coluna, regra) não aparece para o cliente: vai só para o console.
+    if (/violates|constraint|relation |column |function |syntax error|PGRST|null value|invalid input|duplicate key|does not exist|schema cache/i.test(m)) {
+      console.warn('Foresee (erro técnico):', m);
+      return 'Algo deu errado. Tente de novo em instantes.';
+    }
     return m || 'Algo deu errado. Tente de novo.';
   }
   async function run(promessa) {
@@ -238,7 +243,7 @@
 
   const carregandoHTML = (tela) => `<div class="carregando" ${tela ? 'style="min-height:100vh"' : ''}><div class="spin"></div></div>`;
   const vazioHTML = (icone, titulo, texto, href, botao) => `<div class="vazio">${icone}<h3>${titulo}</h3><p class="small">${texto}</p>${href ? `<a class="btn prim" href="${href}">${ic.plus}${botao}</a>` : ''}</div>`;
-  const erroHTML = (e) => `<div class="vazio">${ic.alert}<h3>Não deu para carregar</h3><p class="small">${esc(msgErro(e))}</p><button class="btn" type="button" onclick="location.reload()">Tentar de novo</button></div>`;
+  const erroHTML = (e) => `<div class="vazio">${ic.alert}<h3>Não deu para carregar</h3><p class="small">${esc(msgErro(e))}</p><button class="btn" type="button" data-recarregar>Tentar de novo</button></div>`;
 
   // ------------------------------------------------------------------
   // Estado
@@ -460,6 +465,7 @@
           await ocupado(form.querySelector('button[type=submit]'), async () => {
             try {
               const id = await run(sb.rpc('entrar_com_convite', { p_codigo: form.codigo.value.trim(), p_seu_nome: form.seu.value.trim() }));
+              if (!id) { erro.textContent = 'Código de convite inválido. Confira as 6 letras com o dono da loja.'; erro.classList.remove('hidden'); return; }
               fechar();
               history.replaceState(null, '', location.pathname + '#/inicio');
               await entrarNoApp(id);
@@ -592,13 +598,29 @@
   // ------------------------------------------------------------------
   // Dados compartilhados
   // ------------------------------------------------------------------
+  // Custo das peças: só o dono recebe, por uma função do banco.
+  // Se o banco ainda não tiver essa função (atualização pendente), lê a coluna como antes.
+  async function custosDoDono() {
+    if (!dono()) return [];
+    try { return await run(sb.rpc('custos_produtos', { p_loja: S.loja.id })); }
+    catch (e) {
+      if (!/PGRST202|custos_produtos/.test(((e && e.code) || '') + ' ' + ((e && e.message) || ''))) throw e;
+      const linhas = await run(sb.from('produtos').select('id, custo').eq('loja_id', S.loja.id));
+      return (linhas || []).map((p) => ({ produto_id: p.id, custo: p.custo }));
+    }
+  }
+
   async function carregarProdutos(forcar) {
     if (S.produtos && !forcar) return S.produtos;
-    const data = await run(sb.from('produtos')
-      .select('id, nome, categoria, marca, custo, preco, ativo, created_at, variacoes(id, tamanho, cor, codigo, estoque, estoque_minimo, ativo)')
-      .eq('loja_id', S.loja.id).order('nome'));
+    const [data, custos] = await Promise.all([
+      run(sb.from('produtos')
+        .select('id, nome, categoria, marca, preco, ativo, created_at, variacoes(id, tamanho, cor, codigo, estoque, estoque_minimo, ativo)')
+        .eq('loja_id', S.loja.id).order('nome')),
+      custosDoDono()
+    ]);
+    const custoDe = new Map((custos || []).map((c) => [c.produto_id, Number(c.custo) || 0]));
     (data || []).forEach((p) => {
-      p.custo = Number(p.custo) || 0;
+      p.custo = dono() ? (custoDe.get(p.id) || 0) : null;   // gerente e vendedor não recebem o custo
       p.preco = Number(p.preco) || 0;
       p.variacoes = (p.variacoes || []).filter((v) => v.ativo).sort(ordemVar);
       p.estoque = p.variacoes.reduce((s, v) => s + Math.max(0, v.estoque), 0);
@@ -1753,6 +1775,7 @@
     if (p && ed.tamanhos.length === 1 && ed.tamanhos[0] === 'Único') ed.tamanhos = [];
     const minimo = p && p.variacoes.length ? Math.max(...p.variacoes.map((x) => x.estoque_minimo)) : 1;
 
+    const verCusto = dono() || novo;   // gerente cadastra o custo do produto novo, mas não vê o dos já cadastrados
     v.innerHTML = `<a class="link-btn row" href="#/produtos" style="gap:4px;margin-top:4px">${ic.chevLeft.replace('<svg', '<svg style="width:18px;height:18px"')}Produtos</a>
       <div class="page-head"><div><h1>${novo ? 'Novo produto' : esc(p.nome)}</h1>${!novo && !p.ativo ? '<p class="sub"><span class="badge warn">Arquivado</span></p>' : ''}</div></div>
       <form class="stack" id="f-prod" novalidate>
@@ -1761,10 +1784,11 @@
           <div class="duo"><label class="campo"><span>Categoria</span><input class="input" name="categoria" list="lista-cats" value="${esc(p ? p.categoria || '' : '')}" placeholder="Ex.: Camisetas"></label>
             <label class="campo"><span>Marca / fornecedor</span><input class="input" name="marca" value="${esc(p ? p.marca || '' : '')}"></label></div>
           <datalist id="lista-cats">${cats.map((c) => `<option value="${esc(c)}"></option>`).join('')}</datalist>
-          <div class="duo"><label class="campo"><span>Custo (quanto pagou)</span><div class="prefix"><b>R$</b><input class="input" name="custo" inputmode="decimal" value="${p ? moneyInput(p.custo) : ''}" placeholder="0,00"></div></label>
+          ${verCusto ? `<div class="duo"><label class="campo"><span>Custo (quanto pagou)</span><div class="prefix"><b>R$</b><input class="input" name="custo" inputmode="decimal" value="${p ? moneyInput(p.custo) : ''}" placeholder="0,00"></div></label>
             <label class="campo"><span>Preço de venda</span><div class="prefix"><b>R$</b><input class="input" name="preco" inputmode="decimal" value="${p ? moneyInput(p.preco) : ''}" placeholder="0,00"></div></label></div>
           <div class="row wrap" style="gap:8px"><span class="small muted">Preço pelo custo:</span>${[2, 2.5, 3].map((x) => `<button class="chip" type="button" data-mk="${x}">${String(x).replace('.', ',')}x</button>`).join('')}</div>
-          <p class="small" id="margem"></p>
+          <p class="small" id="margem"></p>` : `<label class="campo"><span>Preço de venda</span><div class="prefix"><b>R$</b><input class="input" name="preco" inputmode="decimal" value="${p ? moneyInput(p.preco) : ''}" placeholder="0,00"></div></label>
+          <p class="small muted">O custo da peça só o dono vê e muda.</p>`}
         </div>
         <div class="card form">
           <div><h2 style="margin-bottom:4px">Tamanhos e cores</h2><p class="small muted">Escolha os tamanhos, adicione as cores e diga quantas peças tem de cada.</p></div>
@@ -1787,6 +1811,7 @@
 
     const f = $('#f-prod');
     const mostrarMargem = () => {
+      if (!f.custo) return;
       const c = parseMoney(f.custo.value), pr = parseMoney(f.preco.value);
       const el = $('#margem');
       if (!pr) { el.innerHTML = ''; return; }
@@ -1794,7 +1819,7 @@
       const lucro = pr - c;
       el.innerHTML = `Lucro de <b class="${lucro >= 0 ? 'up' : 'down'}">${brl(lucro)}</b> por peça · margem ${pct(lucro / pr)} · markup ${n1(pr / c)}x`;
     };
-    f.custo.addEventListener('input', mostrarMargem);
+    if (f.custo) f.custo.addEventListener('input', mostrarMargem);
     f.preco.addEventListener('input', mostrarMargem);
     $$('[data-mk]', f).forEach((b) => b.addEventListener('click', () => {
       const c = parseMoney(f.custo.value);
@@ -1903,7 +1928,8 @@
         try {
           const novoId = await run(sb.rpc('salvar_produto', {
             p_loja: S.loja.id,
-            p_produto: { id: p ? p.id : null, nome, categoria: f.categoria.value.trim(), marca: f.marca.value.trim(), custo: parseMoney(f.custo.value), preco },
+            p_produto: Object.assign({ id: p ? p.id : null, nome, categoria: f.categoria.value.trim(), marca: f.marca.value.trim(), preco },
+              f.custo ? { custo: parseMoney(f.custo.value) } : {}),
             p_variacoes: variacoes
           }));
           S.produtos = null;
@@ -2098,7 +2124,7 @@
         <label class="campo"><span>Observações</span><textarea class="input" name="observacao" maxlength="300" placeholder="Ex.: veste M, gosta de camisa social">${esc(c ? c.observacao || '' : '')}</textarea></label>
         <p class="erro-msg hidden" id="cli-erro"></p>
         <button class="btn prim bloco grande" type="submit">${c ? 'Salvar' : 'Cadastrar cliente'}</button>
-        ${c ? `<button class="btn perigo bloco" type="button" id="apagar-cli">${ic.trash}Apagar cliente</button>` : ''}
+        ${c && gerente() ? `<button class="btn perigo bloco" type="button" id="apagar-cli">${ic.trash}Apagar cliente</button>` : ''}
       </form>`, {
       aoAbrir: (f, fechar) => {
         const form = $('#f-cli', f);
@@ -2521,7 +2547,7 @@
       } catch (err) { toast(msgErro(err), 'erro'); rotear(); }
     }));
     $$('[data-remover]').forEach((b) => b.addEventListener('click', async () => {
-      const ok = await confirmar(`Remover ${b.dataset.nome} da equipe?`, { detalhe: 'A pessoa perde o acesso à loja na hora. As vendas que ela fez continuam registradas.', ok: 'Remover', perigo: true });
+      const ok = await confirmar(`Remover ${esc(b.dataset.nome)} da equipe?`, { detalhe: 'A pessoa perde o acesso à loja na hora. As vendas que ela fez continuam registradas.', ok: 'Remover', perigo: true });
       if (!ok) return;
       try {
         await run(sb.from('membros').delete().eq('loja_id', L.id).eq('user_id', b.dataset.remover));
@@ -2593,7 +2619,14 @@
   // ------------------------------------------------------------------
   // Início do app
   // ------------------------------------------------------------------
+  // Proteção contra o app ser aberto escondido dentro de outro site (clickjacking):
+  // dentro de um quadro ele não funciona, só mostra o link para abrir direto.
+  if (window.top !== window.self) {
+    app.innerHTML = `<div class="entrada"><div class="entrada-box"><div class="card"><h2>Abra o Foresee direto</h2><p class="muted" style="margin-top:8px">Por segurança, o Foresee não funciona dentro de outro site.</p><a class="btn prim" style="margin-top:14px" href="${esc(location.href)}" target="_top" rel="noopener">Abrir o Foresee</a></div></div></div>`;
+    return;
+  }
   window.addEventListener('hashchange', rotear);
+  document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('[data-recarregar]')) location.reload(); });
   window.addEventListener('scroll', () => {
     const t = $('#topbar');
     if (t) t.classList.toggle('scrolled', window.scrollY > 4);

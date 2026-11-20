@@ -79,6 +79,7 @@ Deno.serve(async (req) => {
     }));
     return json({ enviados, aparelhos: vistos.size });
   } catch (e) {
-    return json({ erro: String((e as Error)?.message || e) }, 500);
+    console.error("notificar-venda:", e);   // o detalhe fica no log do Supabase, não vai para quem chamou
+    return json({ erro: "Não deu para enviar a notificação agora." }, 500);
   }
 });
