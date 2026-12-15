@@ -1003,6 +1003,72 @@ begin
   return n;
 end $$;
 
+-- ---------- Link da bio (contagem de visitas e cliques) ----------------
+-- A página do link da bio da loja avisa o banco a cada visita e a cada clique num botão.
+-- O banco guarda só contadores por dia: nenhum dado de visitante. O código da loja na página
+-- NÃO é segredo (só serve para somar +1); quem lê os números é gerente e dono, com login.
+create table if not exists public.bio_links (
+  loja_id    uuid primary key references public.lojas(id) on delete cascade,
+  codigo     text not null unique,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.bio_cliques (
+  loja_id uuid not null references public.lojas(id) on delete cascade,
+  dia     date not null,
+  origem  text not null,
+  botao   text not null,
+  qtd     integer not null default 0,
+  primary key (loja_id, dia, origem, botao)
+);
+alter table public.bio_links   enable row level security;
+alter table public.bio_cliques enable row level security;
+drop policy if exists bio_links_ver   on public.bio_links;
+drop policy if exists bio_cliques_ver on public.bio_cliques;
+create policy bio_links_ver   on public.bio_links   for select to authenticated using (public.eh_dono(loja_id));
+create policy bio_cliques_ver on public.bio_cliques for select to authenticated using (public.eh_gerente(loja_id));
+
+-- O código que vai na página da bio (cria se ainda não existir). Só o dono.
+create or replace function public.codigo_bio(p_loja uuid)
+returns text language plpgsql security definer set search_path = public as $$
+declare c text;
+begin
+  if not eh_dono(p_loja) then raise exception 'Só o dono vê o código do link da bio.'; end if;
+  insert into bio_links (loja_id, codigo) values (p_loja, substr(replace(gen_random_uuid()::text, '-', ''), 1, 20))
+    on conflict (loja_id) do nothing;
+  select codigo into c from bio_links where loja_id = p_loja;
+  return c;
+end $$;
+
+-- Chamado pela página da bio (sem login): soma +1. Nunca devolve erro nem diz se o código existe.
+create or replace function public.registrar_bio(p_codigo text, p_origem text, p_botao text)
+returns void language plpgsql security definer set search_path = public as $$
+declare l uuid; o text; d date := (now() at time zone 'America/Sao_Paulo')::date;
+begin
+  if p_codigo is null or length(p_codigo) < 16 or length(p_codigo) > 64 then return; end if;
+  if lower(coalesce(p_botao, '')) not in ('visitas', 'whats', 'vip', 'loja', 'barbeiro', 'site') then return; end if;
+  select loja_id into l from bio_links where codigo = p_codigo;
+  if l is null then return; end if;
+  o := case when lower(coalesce(p_origem, '')) in ('instagram', 'tiktok') then lower(p_origem) else 'outro' end;
+  insert into bio_cliques as b (loja_id, dia, origem, botao, qtd) values (l, d, o, lower(p_botao), 1)
+    on conflict (loja_id, dia, origem, botao) do update set qtd = b.qtd + 1 where b.qtd < 100000;
+end $$;
+
+-- Toda loja nova já nasce com o código do link da bio.
+create or replace function public.bio_codigo_loja_nova()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into bio_links (loja_id, codigo) values (new.id, substr(replace(gen_random_uuid()::text, '-', ''), 1, 20))
+    on conflict (loja_id) do nothing;
+  return new;
+end $$;
+drop trigger if exists bio_codigo_loja_nova on public.lojas;
+create trigger bio_codigo_loja_nova after insert on public.lojas for each row execute function public.bio_codigo_loja_nova();
+
+-- Lojas que já existem ganham o código agora.
+insert into public.bio_links (loja_id, codigo)
+  select id, substr(replace(gen_random_uuid()::text, '-', ''), 1, 20) from public.lojas
+  on conflict (loja_id) do nothing;
+
 -- ---------- Custos (só o dono) -----------------------------------------
 -- O custo das peças é escondido de gerente e vendedor nas consultas diretas (veja Permissões).
 -- O dono pega por aqui.
@@ -1023,6 +1089,7 @@ revoke execute on all functions in schema public from public;
 revoke execute on all functions in schema public from anon;
 grant execute on all functions in schema public to authenticated;
 grant execute on function public.registrar_entradas(text, jsonb) to anon;   -- o robô do contador entra sem login
+grant execute on function public.registrar_bio(text, text, text) to anon;      -- a página do link da bio soma sem login
 
 -- Custo e lucro: nenhuma consulta direta lê essas colunas (nem o dono; ele usa custos_produtos e o painel).
 -- Isso fecha a brecha de gerente ou vendedor verem o custo pela API, mesmo sem o botão na tela.

@@ -770,12 +770,32 @@
       <p class="tiny faint" style="margin-top:6px">${idaVolta ? 'A câmera vê quem entra e quem sai, então o Foresee divide as passagens por 2.' : 'A câmera conta só quem entra.'} Funcionário passando também conta.</p></div>`;
   }
 
+  // Link da bio: visitas e cliques nos botões da página da bio da loja (hoje e nos últimos 7 dias).
+  function cardBio(linhas, kHoje) {
+    const soma = (f) => linhas.filter(f).reduce((t, r) => t + Number(r.qtd || 0), 0);
+    if (!linhas.length) return `<div class="card" style="margin-top:12px"><h2>Link da bio</h2><p class="small muted">Contagem ligada. Os números aparecem aqui assim que alguém abrir o link da bio da loja.</p></div>`;
+    const BOTOES = [['whats', 'WhatsApp da loja'], ['barbeiro', 'Barbearia'], ['vip', 'Grupo VIP'], ['loja', 'Como chegar'], ['site', 'Site']];
+    const hoje = (b) => soma((r) => r.dia === kHoje && r.botao === b);
+    const sem = (b) => soma((r) => r.botao === b);
+    const visHoje = hoje('visitas'), vis7 = sem('visitas');
+    const itens = BOTOES.map(([k, nome]) => [nome, hoje(k)]).filter(([, q]) => q > 0).map(([nome, q]) => [nome, q, plural(q, 'clique', 'cliques')]);
+    const cliquesHoje = itens.reduce((t, x) => t + x[1], 0), cliques7 = BOTOES.reduce((t, [k]) => t + sem(k), 0);
+    const ig = soma((r) => r.botao === 'visitas' && r.origem === 'instagram'), tt = soma((r) => r.botao === 'visitas' && r.origem === 'tiktok');
+    return `<div class="card" style="margin-top:12px"><h2>Link da bio <span class="acao faint">hoje</span></h2>
+      <div class="lista">
+        <div class="item" style="cursor:default"><span class="grow">Visitas hoje</span><b class="num">${visHoje}</b></div>
+        <div class="item" style="cursor:default"><span class="grow">Cliques nos botões hoje</span><b class="num">${cliquesHoje}</b></div>
+      </div>
+      ${itens.length ? barrasH(itens, Math.max(visHoje, cliquesHoje, 1)) : ''}
+      <p class="small muted" style="margin-top:10px">Últimos 7 dias: ${plural(vis7, 'visita', 'visitas')} e ${plural(cliques7, 'clique', 'cliques')}${vis7 ? ` · Instagram ${ig} · TikTok ${tt}` : ''}</p></div>`;
+  }
+
   TELAS.hoje = async function (v, _, token) {
     const agora = new Date(), hoje = inicioDia(agora);
     v.innerHTML = `<div class="card hoje-hero"><div class="esqueleto" style="height:120px"></div></div>
       <div class="grid k4" style="margin-top:12px">${'<div class="card kpi"><div class="esqueleto" style="height:58px"></div></div>'.repeat(4)}</div>`;
     const ini = addDias(hoje, -13);
-    const [vendas, novos, listaHoje, ultimaPassagem, passagensHoje, modoAtual] = await Promise.all([
+    const [vendas, novos, listaHoje, ultimaPassagem, passagensHoje, modoAtual, bioLinhas] = await Promise.all([
       run(sb.from('vendas').select('id, data, total, pecas, cliente_id, forma_pagamento, parcelas, vendedor_nome, canal, status')
         .eq('loja_id', S.loja.id).eq('status', 'concluida').gte('data', ini.toISOString()).order('data')),
       run(sb.from('clientes').select('origem, created_at').eq('loja_id', S.loja.id).gte('created_at', hoje.toISOString())),
@@ -783,7 +803,8 @@
         .eq('loja_id', S.loja.id).gte('data', hoje.toISOString()).lt('data', addDias(hoje, 1).toISOString()).order('data', { ascending: false })),
       gerente() ? run(sb.from('entradas_loja').select('momento').eq('loja_id', S.loja.id).gte('momento', addDias(hoje, -30).toISOString()).order('momento', { ascending: false }).limit(1)).catch(() => []) : Promise.resolve([]),
       gerente() ? run(sb.from('entradas_loja').select('momento').eq('loja_id', S.loja.id).gte('momento', hoje.toISOString()).lt('momento', addDias(hoje, 1).toISOString())).catch(() => []) : Promise.resolve([]),
-      gerente() ? run(sb.from('lojas').select('contador_modo').eq('id', S.loja.id).maybeSingle()).catch(() => null) : Promise.resolve(null)
+      gerente() ? run(sb.from('lojas').select('contador_modo').eq('id', S.loja.id).maybeSingle()).catch(() => null) : Promise.resolve(null),
+      gerente() ? run(sb.from('bio_cliques').select('dia, origem, botao, qtd').eq('loja_id', S.loja.id).gte('dia', isoData(addDias(hoje, -6)))).catch(() => null) : Promise.resolve(null)   // null = banco ainda sem a contagem da bio
     ]);
     if (!vivo(token)) return;
     const porDia = {};
@@ -829,6 +850,7 @@
     </div>`;
     if (modoAtual && modoAtual.contador_modo) S.loja.contador_modo = modoAtual.contador_modo;
     if (ultimaPassagem.length) html += cardMovimentoPorta(passagensHoje, vHoje, hoje);
+    if (bioLinhas) { try { html += cardBio(bioLinhas, kHoje); } catch (e) { console.warn('bio', e); } }
     if (listaHoje.length) {
       html += `<div class="card" style="margin-top:12px;padding-bottom:4px"><h2>Vendas de hoje <span class="acao faint">toque para ver o detalhe</span></h2><div class="lista">${listaHoje.map((x) => `<button class="item" type="button" data-venda="${x.id}">
         <div class="avatar ${x.status === 'cancelada' ? 'cinza' : ''}" style="font-size:12px">nº${x.numero}</div>
