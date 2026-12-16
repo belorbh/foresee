@@ -3,5 +3,5 @@
 window.FORESEE_CONFIG = {
   url: 'https://wamgjhvviiuycirfkfvm.supabase.co',
   key: 'sb_publishable_Jiz-09YzPOF41kem8txmzQ_zzB9NQOA',
-  versao: '1.13.7'
+  versao: '1.13.8'
 };

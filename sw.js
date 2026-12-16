@@ -2,8 +2,8 @@
 // Arquivos do app: tenta a rede primeiro (sempre a versão nova) e usa a cópia guardada se cair a internet.
 // Dados (Supabase) nunca são guardados aqui.
 // Só mexe nos caches que começam com "foresee-" (o site pode ter outros apps no mesmo endereço).
-const CACHE = 'foresee-v1.13.7';
-const ARQUIVOS = ['./', './index.html', './styles.css?v=1.13.7', './app.js?v=1.13.7', './config.js?v=1.13.7', './manifest.webmanifest', './icon.svg', './icon-192.png'];
+const CACHE = 'foresee-v1.13.8';
+const ARQUIVOS = ['./', './index.html', './styles.css?v=1.13.8', './app.js?v=1.13.8', './config.js?v=1.13.8', './manifest.webmanifest', './icon.svg', './icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
