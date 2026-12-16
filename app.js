@@ -747,7 +747,7 @@
     const W = 120, H = 30, max = Math.max(...v), min = Math.min(...v), amp = max - min || 1;
     const pts = v.map((x, i) => `${(i / (v.length - 1) * W).toFixed(1)},${(H - 3 - ((x - min) / amp) * (H - 6)).toFixed(1)}`).join(' ');
     const ult = pts.split(' ').pop().split(',');
-    return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/><circle cx="${ult[0]}" cy="${ult[1]}" r="2.6" fill="var(--accent)"/></svg>`;
+    return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="var(--chart)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/><circle cx="${ult[0]}" cy="${ult[1]}" r="2.6" fill="var(--chart)"/></svg>`;
   }
   const COR_FORMA = { Pix: 'var(--s1)', Dinheiro: 'var(--s2)', 'Crédito': 'var(--s3)', 'Débito': 'var(--s4)' };
   function barrasH(itens, total, porNome) {
@@ -943,7 +943,7 @@
     const ult7 = dias14.slice(-7).map((k) => ({ k, fat: porDia[k] ? porDia[k].fat : 0, vendas: porDia[k] ? porDia[k].vendas : 0 }));
     html += `<div class="card" style="margin-top:12px"><h2>Últimos 7 dias ${metaDia ? `<span class="acao faint">meta/dia ${brl(metaDia)}</span>` : ''}</h2>
       ${barrasBelor(ult7.map((x) => ({ v: x.fat, tick: DS[dataLocal(x.k).getDay()], cls: x.k === kHoje ? 'today' : '', t: `${cap(DIAS[dataLocal(x.k).getDay()])}, ${fmtDataCurta(dataLocal(x.k))}: ${brl(x.fat)} · ${plural(x.vendas, 'venda', 'vendas')}` })), { meta: metaDia, h: 150, aria: 'Faturamento dos últimos 7 dias' })}
-      <div class="legenda"><span><i style="background:var(--gold)"></i>Faturamento</span>${metaDia ? '<span><i class="tracejado"></i>Meta do dia</span>' : ''}</div></div>`;
+      <div class="legenda"><span><i style="background:#0ea5e9"></i>Faturamento</span>${metaDia ? '<span><i class="tracejado"></i>Meta do dia</span>' : ''}</div></div>`;
     if (o) {
       const tk = o.fat / o.vendas;
       html += `<div class="card" style="margin-top:12px"><h2>Último dia de venda <span class="acao faint">${cap(DIAS[dataLocal(kOntem).getDay()])}, ${fmtDataCurta(dataLocal(kOntem))}</span></h2>
