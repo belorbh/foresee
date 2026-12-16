@@ -586,3 +586,18 @@ html, body { max-width: 100%; overflow-x: hidden; }
 /* Correção iPhone: a barra de baixo não pode "soltar" no meio da tela */
 html { overflow-x: visible; max-width: none; }
 body { overflow-x: clip; }
+
+/* Belor escuro sempre (paleta do App Belor) */
+:root:root:root, :root:root:root[data-theme] {
+  --bg: #0a0a0a; --surface: #141413; --surface-2: #1b1b1a; --surface-3: #242422;
+  --line: rgba(255,255,255,.08); --ink: #f4f2ed; --ink-2: #bdb9af; --ink-3: #8c887f;
+  --accent: #d6b25e; --accent-2: #ecca7c; --accent-ink: #151007; --accent-soft: rgba(214,178,94,.13);
+  --gold: #d6b25e; --gold-strong: #ecca7c;
+  --good: #3fcf5c; --warn: #fab219; --warn-soft: rgba(250,178,25,.15);
+  --danger: #ff7070; --danger-soft: rgba(208,59,59,.17); --info: #3987e5; --info-soft: rgba(57,135,229,.14);
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+  --grid: #2c2c2a; --axis: #3a3a37; --ghost: #5d5a53;
+  --chart: #d6b25e; --chart-2: #3a3222; --hero-brilho: rgba(214,178,94,.16);
+  --radius: 18px; --radius-sm: 12px; --shadow: 0 10px 30px rgba(0,0,0,.45);
+  color-scheme: dark;
+}
