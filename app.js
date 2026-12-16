@@ -492,7 +492,7 @@
   function montarShell() {
     const itens = soVendedor() ? [['vendas', 'Minhas vendas', ic.receipt], ['ajustes', 'Minha conta', ic.sliders]] : [
       ['hoje', 'Hoje', svg('<path d="M3 12h4l3-8 4 16 3-8h4"/>')], ['inicio', 'Mês', ic.home], ['vendas', 'Vendas', ic.receipt], ['produtos', 'Produtos e estoque', ic.shirt],
-      ['clientes', 'Clientes', ic.users], ...(dono() ? [['despesas', 'Despesas e lucro', ic.wallet]] : []),
+      ['clientes', 'Clientes', ic.users], ...(dono() ? [['despesas', 'Despesas e lucro', ic.wallet], ['dre', 'DRE por setor', ic.receipt]] : []),
       ['ajustes', 'Loja e equipe', ic.sliders]
     ];
     app.innerHTML = `<div class="shell">
@@ -580,9 +580,9 @@
     let rota = partes[0] || (soVendedor() ? 'vender' : 'hoje');
     const arg = partes[1] ? decodeURIComponent(partes[1]) : '';
     if (!TELAS[rota]) rota = 'inicio';
-    if (rota === 'despesas' && !dono()) rota = 'inicio';
+    if ((rota === 'despesas' || rota === 'dre') && !dono()) rota = 'inicio';
     if (soVendedor() && !ROTAS_VENDEDOR.includes(rota)) rota = 'vender';
-    const grupoMais = ['vendas', 'despesas', 'ajustes', 'mais', 'clientes', 'cliente'];
+    const grupoMais = ['vendas', 'despesas', 'dre', 'ajustes', 'mais', 'clientes', 'cliente'];
     $$('[data-rota]').forEach((a) => {
       const r = a.dataset.rota;
       const ativo = r === rota || (r === 'produtos' && rota === 'produto') || (r === 'clientes' && rota === 'cliente') ||
@@ -2341,6 +2341,77 @@
   // ------------------------------------------------------------------
   // DESPESAS (dono)
   // ------------------------------------------------------------------
+  // ---------- DRE por setor (só o dono): cada negócio separado ----------
+  TELAS.dre = async function (v, arg, token) {
+    const ref = /^\d{4}-\d{2}$/.test(arg) ? new Date(+arg.slice(0, 4), +arg.slice(5) - 1, 1) : inicioMes();
+    const de = inicioMes(ref), ate = inicioMes(ref, 1);
+    const chaveMes = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    v.innerHTML = `<div class="page-head"><div><h1>DRE por setor</h1><p class="sub">Quanto cada negócio vendeu, gastou e lucrou no mês</p></div></div>
+      <div class="row" style="margin-bottom:14px"><a class="icon-btn" href="#/dre/${chaveMes(inicioMes(ref, -1))}" aria-label="Mês anterior">${ic.chevLeft}</a>
+        <b class="grow" style="text-align:center;font-size:16px">${cap(nomeMes(ref))}</b>
+        <a class="icon-btn" href="#/dre/${chaveMes(inicioMes(ref, 1))}" aria-label="Próximo mês">${ic.chevRight}</a></div>
+      <div id="dre-conteudo">${carregandoHTML()}</div>`;
+    let setores, desp, vend;
+    try {
+      [setores, desp, vend] = await Promise.all([
+        run(sb.rpc('vendas_por_setor', { p_loja: S.loja.id, p_inicio: de.toISOString(), p_fim: ate.toISOString() })),
+        run(sb.from('despesas').select('setor, categoria, valor').eq('loja_id', S.loja.id).gte('data', isoData(de)).lt('data', isoData(ate))),
+        run(sb.from('vendas').select('comissao').eq('loja_id', S.loja.id).eq('status', 'concluida').gte('data', de.toISOString()).lt('data', ate.toISOString()))
+      ]);
+    } catch (e) { if (vivo(token)) $('#dre-conteudo').innerHTML = erroHTML(e); return; }
+    if (!vivo(token)) return;
+    const n = (x) => Number(x) || 0;
+    const sinal = (x) => `<b class="num ${x < 0 ? 'down' : 'up'}">${money(x)}</b>`;
+    const lin = (nome, val, extra = '') => `<div class="item" style="cursor:default"><span class="grow">${nome}</span><span class="num">${val}</span></div>${extra}`;
+    let totalRes = 0;
+    const blocos = SETORES.map((st) => {
+      const r = (setores || []).find((x) => x.setor === st) || {};
+      const receita = n(r.vendido), bruto = n(r.lucro), custo = receita - bruto, com = n(r.comissao);
+      const ds = (desp || []).filter((d) => d.setor === st), totD = ds.reduce((t, d) => t + n(d.valor), 0);
+      const res = bruto - com - totD; totalRes += res;
+      const porCat = {}; ds.forEach((d) => { porCat[d.categoria] = (porCat[d.categoria] || 0) + n(d.valor); });
+      const partes = (PARTES_SETOR[st] || []).map(([nome, p]) => `<div class="item" style="cursor:default"><span class="grow">${esc(nome)} <span class="tiny faint">${p}%</span></span>${sinal(res * p / 100 + (nome === 'Marcelo' ? com : 0))}</div>`).join('');
+      const marcelo = com && !(PARTES_SETOR[st] || []).some(([nome]) => nome === 'Marcelo') ? `<div class="item" style="cursor:default"><span class="grow">Marcelo <span class="tiny faint">comissão</span></span>${sinal(com)}</div>` : '';
+      return `<div class="card" style="margin-bottom:12px"><h2>${esc(st)}</h2><div class="lista">
+        ${lin('Vendas (já sem desconto)', money(receita))}
+        ${lin('(−) Custo da mercadoria', money(custo))}
+        ${lin('<b>= Lucro bruto</b>', `<b>${money(bruto)}</b>`)}
+        ${com ? lin('(−) Comissão do Marcelo', money(com)) : ''}
+        ${lin('(−) Despesas do setor', money(totD))}
+        ${Object.entries(porCat).map(([c, val]) => lin(`<span class="tiny faint">· ${esc(c)}</span>`, `<span class="tiny faint">${money(val)}</span>`)).join('')}
+        ${lin('<b>= Resultado do setor</b>', sinal(res))}
+      </div><div class="tiny faint" style="margin:12px 0 4px">Parte de cada um</div><div class="lista">${partes}${marcelo}</div></div>`;
+    }).join('');
+    const geral = (desp || []).filter((d) => !d.setor), totG = geral.reduce((t, d) => t + n(d.valor), 0);
+    const comVend = (vend || []).reduce((t, x) => t + n(x.comissao), 0);
+    const porCatG = {}; geral.forEach((d) => { porCatG[d.categoria] = (porCatG[d.categoria] || 0) + n(d.valor); });
+    const totalGeral = totG + comVend;
+    const somaS = (k) => (setores || []).reduce((t, r) => t + n(r[k]), 0);
+    const recT = somaS('vendido'), brutoT = somaS('lucro'), comT = somaS('comissao');
+    const despSetT = (desp || []).filter((d) => d.setor).reduce((t, d) => t + n(d.valor), 0);
+    const lucroFinal = brutoT - comT - despSetT - totalGeral;
+    const quem = {};
+    SETORES.forEach((st) => {
+      const r = (setores || []).find((x) => x.setor === st) || {};
+      const resS = n(r.lucro) - n(r.comissao) - (desp || []).filter((d) => d.setor === st).reduce((t, d) => t + n(d.valor), 0);
+      (PARTES_SETOR[st] || []).forEach(([nome, p]) => { quem[nome] = (quem[nome] || 0) + resS * p / 100; });
+      if (n(r.comissao)) quem['Marcelo'] = (quem['Marcelo'] || 0) + n(r.comissao);
+    });
+    const totalCard = `<div class="card destaque" style="margin-bottom:12px"><h2>Empresa toda</h2><div class="lista">
+        ${lin('Vendas (já sem desconto)', money(recT))}
+        ${lin('(−) Custo da mercadoria', money(recT - brutoT))}
+        ${lin('<b>= Lucro bruto</b>', `<b>${money(brutoT)}</b>`)}
+        ${comT ? lin('(−) Comissão do Marcelo (adesivos)', money(comT)) : ''}
+        ${lin('(−) Despesas dos setores', money(despSetT))}
+        ${lin('(−) Gastos gerais e comissões dos vendedores', money(totalGeral))}
+        ${lin('<b>= Lucro final da empresa</b>', sinal(lucroFinal))}</div>
+        <p class="tiny faint" style="margin-top:8px">Os gastos gerais ainda não são divididos entre os sócios: ficam só nesta conta.</p></div>`;
+    $('#dre-conteudo').innerHTML = totalCard + blocos + `<div class="card" style="margin-bottom:12px"><h2>Geral (sem setor)</h2><p class="small muted" style="margin-bottom:8px">Despesas de todos os negócios juntos (aluguel, energia, funcionários...) e comissões dos vendedores.</p><div class="lista">
+        ${Object.entries(porCatG).map(([c, val]) => lin(esc(c), money(val))).join('') || '<p class="small muted">Nenhuma despesa geral no mês.</p>'}
+        ${comVend ? lin('Comissões dos vendedores', money(comVend)) : ''}
+        ${lin('<b>Total geral</b>', `<b>${money(totalGeral)}</b>`)}</div></div>`;
+  };
+
   TELAS.despesas = async function (v, arg, token) {
     const ref = /^\d{4}-\d{2}$/.test(arg) ? new Date(+arg.slice(0, 4), +arg.slice(5) - 1, 1) : inicioMes();
     const de = inicioMes(ref), ate = inicioMes(ref, 1);
@@ -2406,6 +2477,7 @@
         <label class="campo"><span>Valor</span><div class="prefix"><b>R$</b><input class="input grande" name="valor" inputmode="decimal" value="${d ? moneyInput(d.valor) : ''}" placeholder="0,00" autofocus></div></label>
         <label class="campo"><span>Descrição</span><input class="input" name="descricao" value="${esc(d ? d.descricao : '')}" placeholder="Ex.: Aluguel da loja"></label>
         <label class="campo"><span>Categoria</span><select class="input" name="categoria">${CATEGORIAS_DESPESA.map((c) => `<option ${d && d.categoria === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+        <label class="campo"><span>De qual setor é essa despesa?</span><select class="input" name="setor"><option value="">Geral (de todos)</option>${SETORES.map((c) => `<option ${d && d.setor === c ? 'selected' : ''}>${c}</option>`).join('')}</select><span class="ajuda">Aparece no DRE do setor escolhido.</span></label>
         <label class="campo"><span>Data</span><input class="input" name="data" type="date" value="${dataPadrao}" ${recorrente ? 'disabled' : ''}></label>
         ${!d ? caixa('repetir', 'Repetir todo mês (despesa fixa)', 'Lança sozinha nos meses seguintes, no mesmo dia. Dá para mudar o valor ou parar quando quiser.', true)
           : recorrente ? `<p class="badge info" style="justify-self:start">Repete todo mês</p>${caixa('proximos', 'Aplicar a mudança também nos próximos meses', '', true)}`
@@ -2433,13 +2505,13 @@
           await ocupado(form.querySelector('button[type=submit]'), async () => {
             try {
               if (!d && rep && rep.checked) {
-                await run(sb.rpc('criar_despesa_fixa', { p_loja: S.loja.id, p_descricao: descricao, p_categoria: form.categoria.value, p_valor: valor, p_data: form.data.value }));
+                await run(sb.rpc('criar_despesa_fixa', { p_loja: S.loja.id, p_descricao: descricao, p_categoria: form.categoria.value, p_valor: valor, p_data: form.data.value, p_setor: form.setor.value || null }));
                 toast('Despesa fixa lançada. Ela aparece sozinha nos próximos meses.');
               } else if (!d) {
-                await run(sb.from('despesas').insert({ loja_id: S.loja.id, valor, descricao, categoria: form.categoria.value, data: form.data.value, tipo: 'variavel' }));
+                await run(sb.from('despesas').insert({ loja_id: S.loja.id, valor, descricao, categoria: form.categoria.value, data: form.data.value, tipo: 'variavel', setor: form.setor.value || null }));
                 toast('Despesa lançada.');
               } else {
-                const dados = { valor, descricao, categoria: form.categoria.value };
+                const dados = { valor, descricao, categoria: form.categoria.value, setor: form.setor.value || null };
                 if (!recorrente) dados.data = form.data.value;
                 await run(sb.from('despesas').update(dados).eq('id', d.id));
                 if (recorrente && $('#proximos', f).checked) await run(sb.rpc('atualizar_despesa_fixa', { p_despesa: d.id }));

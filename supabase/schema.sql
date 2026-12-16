@@ -203,6 +203,8 @@ create table if not exists public.despesas_fixas_geradas (
   primary key (modelo_id, competencia)
 );
 alter table public.despesas add column if not exists modelo_id uuid;
+alter table public.despesas add column if not exists setor text check (setor in ('Roupas', 'Imax', 'Adesivos', 'Barbearia'));
+alter table public.despesas_fixas add column if not exists setor text check (setor in ('Roupas', 'Imax', 'Adesivos', 'Barbearia'));
 alter table public.despesas add column if not exists competencia date;
 do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'despesas_modelo_fk') then
@@ -932,23 +934,24 @@ begin
             where loja_id = p_loja and inicio <= m and (fim is null or fim >= m) loop
     insert into despesas_fixas_geradas (modelo_id, competencia) values (f.id, m) on conflict do nothing;
     if found then
-      insert into despesas (loja_id, data, descricao, categoria, valor, tipo, modelo_id, competencia)
-        values (p_loja, m + (least(f.dia, ult) - 1), f.descricao, f.categoria, f.valor, 'fixa', f.id, m);
+      insert into despesas (loja_id, data, descricao, categoria, valor, tipo, modelo_id, competencia, setor)
+        values (p_loja, m + (least(f.dia, ult) - 1), f.descricao, f.categoria, f.valor, 'fixa', f.id, m, f.setor);
       n := n + 1;
     end if;
   end loop;
   return n;
 end $$;
 
-create or replace function public.criar_despesa_fixa(p_loja uuid, p_descricao text, p_categoria text, p_valor numeric, p_data date)
+drop function if exists public.criar_despesa_fixa(uuid, text, text, numeric, date);
+create or replace function public.criar_despesa_fixa(p_loja uuid, p_descricao text, p_categoria text, p_valor numeric, p_data date, p_setor text default null)
 returns uuid language plpgsql security definer set search_path = public as $$
 declare v_id uuid; m date := date_trunc('month', p_data)::date;
 begin
   if not eh_dono(p_loja) then raise exception 'Só o dono lança despesas.'; end if;
   if coalesce(p_valor, 0) <= 0 then raise exception 'Digite o valor.'; end if;
-  insert into despesas_fixas (loja_id, descricao, categoria, valor, dia, inicio)
+  insert into despesas_fixas (loja_id, descricao, categoria, valor, dia, inicio, setor)
     values (p_loja, coalesce(nullif(trim(p_descricao), ''), p_categoria), coalesce(nullif(trim(p_categoria), ''), 'Outros'),
-            round(p_valor, 2), extract(day from p_data)::int, m)
+            round(p_valor, 2), extract(day from p_data)::int, m, nullif(p_setor, ''))
     returning id into v_id;
   while m <= greatest(date_trunc('month', p_data)::date, date_trunc('month', now())::date) loop
     perform gerar_despesas_fixas(p_loja, m);
@@ -984,8 +987,8 @@ declare d record;
 begin
   select * into d from despesas where id = p_despesa;
   if not found or not eh_dono(d.loja_id) or d.modelo_id is null then raise exception 'Despesa fixa não encontrada.'; end if;
-  update despesas_fixas set descricao = d.descricao, categoria = d.categoria, valor = d.valor where id = d.modelo_id;
-  update despesas set descricao = d.descricao, categoria = d.categoria, valor = d.valor
+  update despesas_fixas set descricao = d.descricao, categoria = d.categoria, valor = d.valor, setor = d.setor where id = d.modelo_id;
+  update despesas set descricao = d.descricao, categoria = d.categoria, valor = d.valor, setor = d.setor
    where modelo_id = d.modelo_id and competencia > d.competencia;
 end $$;
 
