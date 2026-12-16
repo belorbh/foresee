@@ -615,3 +615,5 @@ body { background: #000; }
 .bottomnav, .sidebar { background: rgba(0, 0, 0, .94); border-color: rgba(255, 255, 255, .16); }
 .badge.danger, .badge.warn, .badge.info { font-weight: 700; }
 .badge.danger { color: #ff3b5c; }
+.card { background: linear-gradient(145deg, #3b1d8f 0%, #1e1145 45%, #0a0618 100%); border-color: rgba(167, 139, 250, .35); }
+.card .card, .card .item, .card .lista { background: transparent; }
