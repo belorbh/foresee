@@ -590,7 +590,7 @@ body { overflow-x: clip; }
 /* ===== Tema roxo neon (Belo Estilo): fundo preto, brilho violeta, cartões de vidro ===== */
 :root:root:root, :root:root:root[data-theme] {
   --bg: #000000; --surface: #0b0b0d; --surface-2: #141418; --surface-3: #1f1b2e;
-  --line: rgba(167, 139, 250, .20); --ink: #f5f1ff; --ink-2: #c9bdea; --ink-3: #8f82b5;
+  --line: rgba(167, 139, 250, .20); --ink: #ffffff; --ink-2: #ffffff; --ink-3: #ffffff;
   --accent: #8b5cf6; --accent-2: #a78bfa; --accent-ink: #ffffff; --accent-soft: rgba(139, 92, 246, .18);
   --chart: #38bdf8; --chart-2: #0c4a6e; --hero-brilho: rgba(139, 92, 246, .16);
   --gold: #8b5cf6; --gold-strong: #c4b5fd;
@@ -611,3 +611,6 @@ body { background: #000; }
 .brand .logo, .entrada-logo .logo { background: #12062b; color: #c4b5fd; border: 1px solid rgba(167, 139, 250, .5); box-shadow: 0 0 14px rgba(139, 92, 246, .5); }
 .bottomnav, .sidebar { background: rgba(0, 0, 0, .9); border-color: rgba(167, 139, 250, .18); }
 h1, .hoje-hero .valor, .kpi .valor { text-shadow: 0 0 22px rgba(167, 139, 250, .28); }
+
+.chart-b .tk, .chart-b .tk.today { fill: #fff; }
+.hb-top span:last-child, .hb-top i, .legenda { color: #fff; }
