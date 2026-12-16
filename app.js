@@ -2341,75 +2341,89 @@
   // ------------------------------------------------------------------
   // DESPESAS (dono)
   // ------------------------------------------------------------------
-  // ---------- DRE por setor (só o dono): cada negócio separado ----------
+  // ---------- DRE (layout do App Belor): geral da loja e cada setor ----------
+  const DRE = { mes: null, aba: 'Geral' };
   TELAS.dre = async function (v, arg, token) {
-    const ref = /^\d{4}-\d{2}$/.test(arg) ? new Date(+arg.slice(0, 4), +arg.slice(5) - 1, 1) : inicioMes();
-    const de = inicioMes(ref), ate = inicioMes(ref, 1);
-    const chaveMes = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-    v.innerHTML = `<div class="page-head"><div><h1>DRE por setor</h1><p class="sub">Quanto cada negócio vendeu, gastou e lucrou no mês</p></div></div>
-      <div class="row" style="margin-bottom:14px"><a class="icon-btn" href="#/dre/${chaveMes(inicioMes(ref, -1))}" aria-label="Mês anterior">${ic.chevLeft}</a>
-        <b class="grow" style="text-align:center;font-size:16px">${cap(nomeMes(ref))}</b>
-        <a class="icon-btn" href="#/dre/${chaveMes(inicioMes(ref, 1))}" aria-label="Próximo mês">${ic.chevRight}</a></div>
+    const hoje0 = inicioMes();
+    if (/^\d{4}-\d{2}$/.test(arg)) DRE.mes = arg;
+    if (!DRE.mes) DRE.mes = `${hoje0.getFullYear()}-${String(hoje0.getMonth() + 1).padStart(2, '0')}`;
+    const chave = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const mesData = (k) => new Date(+k.slice(0, 4), +k.slice(5) - 1, 1);
+    const ref = mesData(DRE.mes);
+    const meses = []; for (let i = -5; i <= 0; i++) meses.push(chave(inicioMes(hoje0, i)));
+    if (!meses.includes(DRE.mes)) meses.unshift(DRE.mes);
+    v.innerHTML = `<div class="page-head"><div><h1>DRE</h1><p class="sub">Quanto a loja e cada setor vendeu, gastou e lucrou</p></div><button class="btn" type="button" id="dre-desp">Lançar despesa</button></div>
+      <div class="dre-seg2" id="dre-meses">${meses.map((k) => `<button type="button" data-m="${k}" class="${k === DRE.mes ? 'ativo' : ''}">${cap(nomeMes(mesData(k))).replace(/ de /, ' ')}</button>`).join('')}</div>
+      <div class="dre-seg2" id="dre-abas">${['Geral', ...SETORES].map((x) => `<button type="button" data-a="${x}" class="${x === DRE.aba ? 'ativo' : ''}">${x}</button>`).join('')}</div>
       <div id="dre-conteudo">${carregandoHTML()}</div>`;
-    let setores, desp, vend;
-    try {
-      [setores, desp, vend] = await Promise.all([
+    $('#dre-desp').addEventListener('click', () => { location.hash = '#/despesas/' + DRE.mes; });
+    $$('#dre-meses [data-m]').forEach((b) => b.addEventListener('click', () => { DRE.mes = b.dataset.m; TELAS.dre(v, DRE.mes, ++rotaToken); }));
+    $$('#dre-abas [data-a]').forEach((b) => b.addEventListener('click', () => { DRE.aba = b.dataset.a; TELAS.dre(v, '', ++rotaToken); }));
+    const n = (x) => Number(x) || 0;
+    const R = (k) => { const d = mesData(k); return [inicioMes(d), inicioMes(d, 1)]; };
+    const buscar = async (k) => {
+      const [de, ate] = R(k);
+      const [set, desp, vend] = await Promise.all([
         run(sb.rpc('vendas_por_setor', { p_loja: S.loja.id, p_inicio: de.toISOString(), p_fim: ate.toISOString() })),
         run(sb.from('despesas').select('setor, categoria, valor').eq('loja_id', S.loja.id).gte('data', isoData(de)).lt('data', isoData(ate))),
         run(sb.from('vendas').select('comissao').eq('loja_id', S.loja.id).eq('status', 'concluida').gte('data', de.toISOString()).lt('data', ate.toISOString()))
       ]);
+      return { set: set || [], desp: desp || [], comVend: (vend || []).reduce((t, x) => t + n(x.comissao), 0) };
+    };
+    // números de um mês para uma aba (Geral = loja toda)
+    const calc = (d, aba) => {
+      const por = (st) => { const r = d.set.find((x) => x.setor === st) || {}; const rec = n(r.vendido), bruto = n(r.lucro), com = n(r.comissao); const ds = d.desp.filter((x) => x.setor === st); const dsp = ds.reduce((t, x) => t + n(x.valor), 0); return { st, rec, bruto, custo: rec - bruto, com, dsp, ds, res: bruto - com - dsp }; };
+      const todos = SETORES.map(por);
+      const gerais = d.desp.filter((x) => !x.setor); const totG = gerais.reduce((t, x) => t + n(x.valor), 0);
+      if (aba !== 'Geral') return { ...por(aba), gerais: 0, comVend: 0, cats: por(aba).ds, todos };
+      const soma = (k) => todos.reduce((t, x) => t + x[k], 0);
+      const rec = soma('rec'), bruto = soma('bruto'), com = soma('com'), dsp = soma('dsp');
+      return { st: 'Geral', rec, bruto, custo: rec - bruto, com, dsp, gerais: totG, comVend: d.comVend, cats: d.desp, todos, res: bruto - com - dsp - totG - d.comVend };
+    };
+    let atual, hist;
+    try {
+      const ks = [...new Set([DRE.mes, ...meses])];
+      const dados = await Promise.all(ks.map(buscar));
+      const mapa = Object.fromEntries(ks.map((k, i) => [k, dados[i]]));
+      atual = calc(mapa[DRE.mes], DRE.aba);
+      hist = meses.slice().sort().map((k) => ({ k, res: calc(mapa[k], DRE.aba).res, rec: calc(mapa[k], DRE.aba).rec }));
     } catch (e) { if (vivo(token)) $('#dre-conteudo').innerHTML = erroHTML(e); return; }
     if (!vivo(token)) return;
-    const n = (x) => Number(x) || 0;
-    const sinal = (x) => `<b class="num ${x < 0 ? 'down' : 'up'}">${money(x)}</b>`;
-    const lin = (nome, val, extra = '') => `<div class="item" style="cursor:default"><span class="grow">${nome}</span><span class="num">${val}</span></div>${extra}`;
-    let totalRes = 0;
-    const blocos = SETORES.map((st) => {
-      const r = (setores || []).find((x) => x.setor === st) || {};
-      const receita = n(r.vendido), bruto = n(r.lucro), custo = receita - bruto, com = n(r.comissao);
-      const ds = (desp || []).filter((d) => d.setor === st), totD = ds.reduce((t, d) => t + n(d.valor), 0);
-      const res = bruto - com - totD; totalRes += res;
-      const porCat = {}; ds.forEach((d) => { porCat[d.categoria] = (porCat[d.categoria] || 0) + n(d.valor); });
-      const partes = (PARTES_SETOR[st] || []).map(([nome, p]) => `<div class="item" style="cursor:default"><span class="grow">${esc(nome)} <span class="tiny faint">${p}%</span></span>${sinal(res * p / 100 + (nome === 'Marcelo' ? com : 0))}</div>`).join('');
-      const marcelo = com && !(PARTES_SETOR[st] || []).some(([nome]) => nome === 'Marcelo') ? `<div class="item" style="cursor:default"><span class="grow">Marcelo <span class="tiny faint">comissão</span></span>${sinal(com)}</div>` : '';
-      return `<div class="card" style="margin-bottom:12px"><h2>${esc(st)}</h2><div class="lista">
-        ${lin('Vendas (já sem desconto)', money(receita))}
-        ${lin('(−) Custo da mercadoria', money(custo))}
-        ${lin('<b>= Lucro bruto</b>', `<b>${money(bruto)}</b>`)}
-        ${com ? lin('(−) Comissão do Marcelo', money(com)) : ''}
-        ${lin('(−) Despesas do setor', money(totD))}
-        ${Object.entries(porCat).map(([c, val]) => lin(`<span class="tiny faint">· ${esc(c)}</span>`, `<span class="tiny faint">${money(val)}</span>`)).join('')}
-        ${lin('<b>= Resultado do setor</b>', sinal(res))}
-      </div><div class="tiny faint" style="margin:12px 0 4px">Parte de cada um</div><div class="lista">${partes}${marcelo}</div></div>`;
-    }).join('');
-    const geral = (desp || []).filter((d) => !d.setor), totG = geral.reduce((t, d) => t + n(d.valor), 0);
-    const comVend = (vend || []).reduce((t, x) => t + n(x.comissao), 0);
-    const porCatG = {}; geral.forEach((d) => { porCatG[d.categoria] = (porCatG[d.categoria] || 0) + n(d.valor); });
-    const totalGeral = totG + comVend;
-    const somaS = (k) => (setores || []).reduce((t, r) => t + n(r[k]), 0);
-    const recT = somaS('vendido'), brutoT = somaS('lucro'), comT = somaS('comissao');
-    const despSetT = (desp || []).filter((d) => d.setor).reduce((t, d) => t + n(d.valor), 0);
-    const lucroFinal = brutoT - comT - despSetT - totalGeral;
-    const quem = {};
-    SETORES.forEach((st) => {
-      const r = (setores || []).find((x) => x.setor === st) || {};
-      const resS = n(r.lucro) - n(r.comissao) - (desp || []).filter((d) => d.setor === st).reduce((t, d) => t + n(d.valor), 0);
-      (PARTES_SETOR[st] || []).forEach(([nome, p]) => { quem[nome] = (quem[nome] || 0) + resS * p / 100; });
-      if (n(r.comissao)) quem['Marcelo'] = (quem['Marcelo'] || 0) + n(r.comissao);
-    });
-    const totalCard = `<div class="card destaque" style="margin-bottom:12px"><h2>Empresa toda</h2><div class="lista">
-        ${lin('Vendas (já sem desconto)', money(recT))}
-        ${lin('(−) Custo da mercadoria', money(recT - brutoT))}
-        ${lin('<b>= Lucro bruto</b>', `<b>${money(brutoT)}</b>`)}
-        ${comT ? lin('(−) Comissão do Marcelo (adesivos)', money(comT)) : ''}
-        ${lin('(−) Despesas dos setores', money(despSetT))}
-        ${lin('(−) Gastos gerais e comissões dos vendedores', money(totalGeral))}
-        ${lin('<b>= Lucro final da empresa</b>', sinal(lucroFinal))}</div>
-        <p class="tiny faint" style="margin-top:8px">Os gastos gerais ainda não são divididos entre os sócios: ficam só nesta conta.</p></div>`;
-    $('#dre-conteudo').innerHTML = totalCard + blocos + `<div class="card" style="margin-bottom:12px"><h2>Geral (sem setor)</h2><p class="small muted" style="margin-bottom:8px">Despesas de todos os negócios juntos (aluguel, energia, funcionários...) e comissões dos vendedores.</p><div class="lista">
-        ${Object.entries(porCatG).map(([c, val]) => lin(esc(c), money(val))).join('') || '<p class="small muted">Nenhuma despesa geral no mês.</p>'}
-        ${comVend ? lin('Comissões dos vendedores', money(comVend)) : ''}
-        ${lin('<b>Total geral</b>', `<b>${money(totalGeral)}</b>`)}</div></div>`;
+    const A = atual, margem = A.rec > 0 ? A.bruto / A.rec : 0, margemL = A.rec > 0 ? A.res / A.rec : 0;
+    const anel = (p, cor) => { const c = 2 * Math.PI * 17, f = Math.max(0, Math.min(1, p)) * c; return `<svg class="dre-anel" viewBox="0 0 44 44"><circle cx="22" cy="22" r="17" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="6"/><circle cx="22" cy="22" r="17" fill="none" stroke="${cor}" stroke-width="6" stroke-linecap="round" stroke-dasharray="${f} ${c}" transform="rotate(-90 22 22)"/><text x="22" y="26" text-anchor="middle" font-size="11" font-weight="800" fill="currentColor">${Math.round(p * 100)}%</text></svg>`; };
+    const tiles = `<div class="dre-tiles">
+      <div class="dre-tile"><div class="dre-tl">Vendas</div><div class="dre-tv">${money(A.rec)}</div><div class="dre-ts">já sem desconto</div></div>
+      <div class="dre-tile t-lb"><div class="dre-tl">Lucro bruto</div><div class="dre-tv">${money(A.bruto)}</div><div class="dre-ts">${anel(margem, '#d6b25e')}<span>de margem</span></div></div>
+      <div class="dre-tile t-eq"><div class="dre-tl">Gastos</div><div class="dre-tv">${money(A.com + A.dsp + A.gerais + A.comVend)}</div><div class="dre-ts">comissões e despesas</div></div>
+      <div class="dre-tile t-op"><div class="dre-tl">${A.st === 'Geral' ? 'Lucro final' : 'Resultado'}</div><div class="dre-tv ${A.res < 0 ? 'down' : ''}">${money(A.res)}</div><div class="dre-ts">${anel(Math.max(0, margemL), '#3fcf5c')}<span>do que vendeu</span></div></div></div>`;
+    const como = A.rec === 0 ? `<div class="card dre-como"><div class="dre-sit">Sem vendas ${A.st === 'Geral' ? 'na loja' : 'em ' + esc(A.st)} neste mês.</div></div>`
+      : `<div class="card dre-como ${A.res >= 0 ? 'good' : 'bad'}"><div class="dre-sit">${A.st === 'Geral' ? 'A loja' : esc(A.st)} vendeu <b>${money(A.rec)}</b> e ${A.res >= 0 ? 'sobrou' : 'faltou'} <b>${money(Math.abs(A.res))}</b> no fim.</div><small>Cada R$ 100 vendidos deixam R$ ${Math.round(margemL * 100)} de lucro final.</small></div>`;
+    const linhas = [['Vendas', A.rec, 'var(--s1)', 0], ['(−) Custo da mercadoria', -A.custo, 'var(--bad)', 1], ['= Lucro bruto', A.bruto, 'var(--gold)', 0]];
+    if (A.com) linhas.push(['(−) Comissão do Marcelo', -A.com, 'var(--warn)', 1]);
+    if (A.dsp) linhas.push(['(−) Despesas do setor', -A.dsp, 'var(--bad)', 1]);
+    if (A.gerais) linhas.push(['(−) Gastos gerais', -A.gerais, 'var(--bad)', 1]);
+    if (A.comVend) linhas.push(['(−) Comissão dos vendedores', -A.comVend, 'var(--warn)', 1]);
+    linhas.push(['= ' + (A.st === 'Geral' ? 'Lucro final' : 'Resultado'), A.res, 'var(--good)', 2]);
+    const mx = Math.max(A.rec, 1);
+    let acum = A.rec;
+    const cascata = `<div class="card"><div class="card-h"><span class="card-t" style="font-weight:800">Do que vendeu ao que sobrou</span></div>${linhas.map(([nm, val, cor, tipo]) => {
+      let ini = 0, larg = Math.abs(val) / mx * 100;
+      if (tipo === 1) { ini = (acum + val) / mx * 100; acum += val; }
+      return `<div class="dre-wr ${tipo === 2 ? 'fim' : ''}"><span>${nm}</span><div class="tr"><i style="left:${Math.max(0, Math.min(100, ini))}%;width:${Math.min(larg, 100)}%;background:${cor}"></i></div><b class="${val < 0 && tipo !== 1 ? 'neg' : ''}">${money(val)}</b></div>`;
+    }).join('')}</div>`;
+    const cores = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)'];
+    const comp = A.st === 'Geral' && A.rec > 0 ? `<div class="card"><div class="card-h"><span class="card-t" style="font-weight:800">Quem vendeu mais</span></div><div class="dre-stack">${A.todos.map((x, i) => `<i style="width:${x.rec / A.rec * 100}%;background:${cores[i]}"></i>`).join('')}</div><div class="dre-leg">${A.todos.map((x, i) => `<div><i style="background:${cores[i]}"></i><span>${x.st}</span><b>${money(x.rec)}</b></div>`).join('')}</div></div>` : '';
+    const porCat = {}; (A.cats || []).forEach((x) => { porCat[x.categoria] = (porCat[x.categoria] || 0) + n(x.valor); });
+    const catsL = Object.entries(porCat).sort((a, b) => b[1] - a[1]), totC = catsL.reduce((t, [, x]) => t + x, 0);
+    const desps = `<div class="card"><div class="card-h"><span class="card-t" style="font-weight:800">Despesas por tipo</span></div>${catsL.length ? catsL.map(([c, val], i) => `<div class="dre-cat"><span class="n">${esc(c)}<em>${Math.round(val / totC * 100)}%</em></span><div class="tr"><i style="width:${val / catsL[0][1] * 100}%;background:${cores[i % 4]}"></i></div><span class="v"><b>${money(val)}</b></span></div>`).join('') : '<p class="small muted">Nenhuma despesa lançada neste mês.</p>'}</div>`;
+    const socios = {};
+    const baseS = A.st === 'Geral' ? A.todos : A.todos.filter((x) => x.st === A.st);
+    baseS.forEach((x) => { (PARTES_SETOR[x.st] || []).forEach(([nm, p]) => { socios[nm] = (socios[nm] || 0) + x.res * p / 100; }); if (x.com) socios['Marcelo'] = (socios['Marcelo'] || 0) + x.com; });
+    const sociosL = Object.entries(socios).sort((a, b) => b[1] - a[1]);
+    const part = `<div class="card"><div class="card-h"><span class="card-t" style="font-weight:800">Parte de cada um</span></div>${sociosL.map(([nm, val], i) => `<div class="dre-vd"><div class="top"><i style="background:${cores[i % 4]}"></i>${esc(nm)}<span class="${val < 0 ? 'down' : ''}">${money(val)}</span></div></div>`).join('') || '<p class="small muted">Sem dados.</p>'}${A.st === 'Geral' && (A.gerais || A.comVend) ? '<p class="tiny faint" style="margin-top:8px">Os gastos gerais e as comissões dos vendedores ainda não são divididos entre os sócios.</p>' : ''}</div>`;
+    const mxh = Math.max(...hist.map((h) => Math.abs(h.res)), 1);
+    const evo = `<div class="card"><div class="card-h"><span class="card-t" style="font-weight:800">Lucro nos últimos meses</span></div><div class="dre-evo">${hist.map((h) => `<div class="${h.k === DRE.mes ? 'on' : ''}"><b>${h.res ? Math.round(h.res) : ''}</b><i class="${h.res >= 0 ? 'ok' : ''}" style="height:${Math.max(3, Math.abs(h.res) / mxh * 80)}%"></i><span>${nomeMes(mesData(h.k)).slice(0, 3)}</span></div>`).join('')}</div></div>`;
+    $('#dre-conteudo').innerHTML = como + tiles + cascata + comp + desps + part + evo;
   };
 
   TELAS.despesas = async function (v, arg, token) {
