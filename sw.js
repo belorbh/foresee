@@ -1,9 +1,9 @@
-// Foresee · service worker: abre rápido e funciona com internet fraca.
+// Belo Estilo · service worker: abre rápido e funciona com internet fraca.
 // Arquivos do app: tenta a rede primeiro (sempre a versão nova) e usa a cópia guardada se cair a internet.
 // Dados (Supabase) nunca são guardados aqui.
 // Só mexe nos caches que começam com "foresee-" (o site pode ter outros apps no mesmo endereço).
-const CACHE = 'foresee-v1.12.0';
-const ARQUIVOS = ['./', './index.html', './styles.css?v=1.12.0', './app.js?v=1.12.0', './config.js?v=1.12.0', './manifest.webmanifest', './icon.svg', './icon-192.png'];
+const CACHE = 'foresee-v1.13.1';
+const ARQUIVOS = ['./', './index.html', './styles.css?v=1.13.1', './app.js?v=1.13.1', './config.js?v=1.13.1', './manifest.webmanifest', './icon.svg', './icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
@@ -31,8 +31,8 @@ self.addEventListener('fetch', (e) => {
 // Notificação de venda
 self.addEventListener('push', (e) => {
   let d = {};
-  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { title: 'Foresee', body: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'Foresee', {
+  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { title: 'Belo Estilo', body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'Belo Estilo', {
     body: d.body || '', icon: 'icon-192.png', badge: 'icon-192.png', tag: d.tag, data: { url: d.url || './#/vendas' }
   }));
 });

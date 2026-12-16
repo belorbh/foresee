@@ -1,4 +1,4 @@
-/* Foresee · app de gestão para lojas de moda
+/* Belo Estilo · app de gestão para lojas de moda
    Telas: entrar/criar conta, criar loja ou entrar com convite, Início (painel),
    Vender (caixa), Vendas, Produtos e estoque, Clientes, Despesas e lucro, Loja e equipe. */
 'use strict';
@@ -7,7 +7,7 @@
   const app = document.getElementById('app');
 
   if (!window.supabase || !CFG.url) {
-    app.innerHTML = '<div class="entrada"><div class="entrada-box"><div class="card"><h2>Não foi possível abrir o Foresee</h2><p class="muted" style="margin-top:8px">Confira a internet e abra de novo.</p></div></div></div>';
+    app.innerHTML = '<div class="entrada"><div class="entrada-box"><div class="card"><h2>Não foi possível abrir o app</h2><p class="muted" style="margin-top:8px">Confira a internet e abra de novo.</p></div></div></div>';
     return;
   }
   const sb = window.supabase.createClient(CFG.url, CFG.key, {
@@ -173,7 +173,7 @@
     for (const [re, txt] of mapa) if (re.test(m)) return txt;
     // Mensagem técnica do banco (nome de tabela, coluna, regra) não aparece para o cliente: vai só para o console.
     if (/violates|constraint|relation |column |function |syntax error|PGRST|null value|invalid input|duplicate key|does not exist|schema cache/i.test(m)) {
-      console.warn('Foresee (erro técnico):', m);
+      console.warn('Belo Estilo (erro técnico):', m);
       return 'Algo deu errado. Tente de novo em instantes.';
     }
     return m || 'Algo deu errado. Tente de novo.';
@@ -273,7 +273,7 @@
   // ------------------------------------------------------------------
   function telaEntrada(conteudo) {
     app.innerHTML = `<div class="entrada"><div class="entrada-box">
-      <div class="entrada-logo"><div class="logo">${LOGO}</div><div><b>Foresee</b><span>A sua loja, vista por inteiro.</span></div></div>
+      <div class="entrada-logo"><div class="logo">${LOGO}</div><div><b>Belo Estilo</b><span>A sua loja, vista por inteiro.</span></div></div>
       ${conteudo}</div></div>`;
   }
 
@@ -346,7 +346,7 @@
       await ocupado(f.querySelector('button[type=submit]'), async () => {
         try {
           await run(sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname }));
-          telaEntrada(`<div class="card stack"><h2>Confira seu e-mail</h2><p class="muted">Se <b>${esc(email)}</b> tiver conta no Foresee, o link para criar uma senha nova chega em alguns minutos. Olhe também a caixa de spam.</p><button class="btn bloco" id="voltar2">Voltar para entrar</button></div>`);
+          telaEntrada(`<div class="card stack"><h2>Confira seu e-mail</h2><p class="muted">Se <b>${esc(email)}</b> tiver conta no app, o link para criar uma senha nova chega em alguns minutos. Olhe também a caixa de spam.</p><button class="btn bloco" id="voltar2">Voltar para entrar</button></div>`);
           $('#voltar2').addEventListener('click', () => telaLogin('entrar'));
         } catch (err) { erro.textContent = msgErro(err); erro.classList.remove('hidden'); }
       });
@@ -409,10 +409,10 @@
   function telaBoasVindas() {
     const nome = primeiroNome((S.user && S.user.user_metadata && S.user.user_metadata.nome) || '');
     telaEntrada(`<div class="stack">
-      <div><h1>${nome ? `Olá, ${esc(nome)}!` : 'Bem-vindo!'}</h1><p class="muted" style="margin-top:6px">Como você vai usar o Foresee?</p></div>
+      <div><h1>${nome ? `Olá, ${esc(nome)}!` : 'Bem-vindo!'}</h1><p class="muted" style="margin-top:6px">Como você vai usar o app?</p></div>
       <div class="escolha">
         <div class="card" role="button" tabindex="0" id="op-criar"><div class="ic">${ic.store}</div><div><h3>Cadastrar minha loja</h3><p class="small muted">Sou dono(a) e vou montar a loja do zero.</p></div></div>
-        <div class="card" role="button" tabindex="0" id="op-convite"><div class="ic">${ic.key}</div><div><h3>Entrar com código de convite</h3><p class="small muted">Trabalho numa loja que já usa o Foresee.</p></div></div>
+        <div class="card" role="button" tabindex="0" id="op-convite"><div class="ic">${ic.key}</div><div><h3>Entrar com código de convite</h3><p class="small muted">Trabalho numa loja que já usa o app.</p></div></div>
       </div>
       <button class="link-btn" id="sair-bv">Sair da conta</button></div>`);
     $('#op-criar').addEventListener('click', () => formCriarLoja());
@@ -497,10 +497,10 @@
     ];
     app.innerHTML = `<div class="shell">
       <aside class="sidebar">
-        <div class="brand"><div class="logo">${LOGO}</div>Foresee</div>
+        <div class="brand"><div class="logo">${LOGO}</div>Belo Estilo</div>
         <a class="side-link cta" href="#/vender">${ic.plus}<span>Nova venda</span></a>
         ${itens.map(([r, t, i]) => `<a class="side-link" data-rota="${r}" href="#/${r}">${i}<span>${t}</span></a>`).join('')}
-        <div class="side-foot">Foresee ${esc(CFG.versao || '')}</div>
+        <div class="side-foot">Belo Estilo ${esc(CFG.versao || '')}</div>
       </aside>
       <div class="principal">
         <header class="topbar" id="topbar">
@@ -665,7 +665,7 @@
     return data && data.length ? 'ligado' : 'desligado';
   }
   async function ativarPush() {
-    if (!suportaPush()) throw new Error(ehIOS() && !instalado() ? 'No iPhone, primeiro adicione o Foresee à Tela de Início e abra por lá.' : 'Este navegador não recebe notificações.');
+    if (!suportaPush()) throw new Error(ehIOS() && !instalado() ? 'No iPhone, primeiro adicione o app à Tela de Início e abra por lá.' : 'Este navegador não recebe notificações.');
     const perm = await Notification.requestPermission();
     if (perm !== 'granted') throw new Error('Você não permitiu as notificações. Libere nos ajustes do celular.');
     const reg = await navigator.serviceWorker.ready;
@@ -801,7 +801,7 @@
         <div><div class="tiny faint">Conversão</div><div class="num" style="font-size:22px;font-weight:700">${pessoas && !incompleta ? pct(conv) : '–'}</div><div class="tiny faint">${incompleta && pessoas ? 'contagem incompleta' : 'de quem entrou'}</div></div>
       </div>
       ${passagens.length ? `<div class="tiny faint" style="margin-bottom:2px">Passagens na porta por hora</div>${barrasBelor(itens, { h: 120, inteiro: true, aria: 'Passagens na porta por hora' })}` : '<p class="small muted">Nenhuma passagem na porta hoje ainda.</p>'}
-      <p class="tiny faint" style="margin-top:6px">${idaVolta ? 'A câmera vê quem entra e quem sai, então o Foresee divide as passagens por 2.' : 'A câmera conta só quem entra.'} Funcionário passando também conta.</p></div>`;
+      <p class="tiny faint" style="margin-top:6px">${idaVolta ? 'A câmera vê quem entra e quem sai, então o app divide as passagens por 2.' : 'A câmera conta só quem entra.'} Funcionário passando também conta.</p></div>`;
   }
 
   // Vendas por setor (Roupas, Imax, Adesivos, Barbearia): quanto cada negócio vendeu e, para o dono, o lucro e a parte de cada sócio.
@@ -1021,7 +1021,7 @@
     // Insights
     const ins = gerarInsights(p, { meta, nDias, diaHoje, ticketM, ticketA });
     if (ins.length) {
-      html += `<div class="section-title">O que o Foresee está vendo</div><div class="card"><div class="insights">
+      html += `<div class="section-title">O que o app está vendo</div><div class="card"><div class="insights">
         ${ins.slice(0, 6).map((x) => `<div class="insight ${x.tipo}"><div class="ic">${x.icone}</div><div><b>${x.titulo}</b><p>${x.texto}</p>${x.href ? `<a href="${x.href}">${x.acao} →</a>` : ''}</div></div>`).join('')}
       </div></div>`;
     }
@@ -1228,7 +1228,7 @@
     const lista = $('#lista-venda');
     if (!produtos.length) {
       lista.style.display = 'block';
-      lista.innerHTML = soVendedor() ? vazioHTML(ic.shirt, 'Nenhum produto cadastrado', 'Peça para o dono ou gerente cadastrar os produtos.', null, '') : vazioHTML(ic.shirt, 'Nenhum produto cadastrado', 'Cadastre os produtos para vender pelo Foresee.', '#/produto/novo', 'Cadastrar produto');
+      lista.innerHTML = soVendedor() ? vazioHTML(ic.shirt, 'Nenhum produto cadastrado', 'Peça para o dono ou gerente cadastrar os produtos.', null, '') : vazioHTML(ic.shirt, 'Nenhum produto cadastrado', 'Cadastre os produtos para vender pelo app.', '#/produto/novo', 'Cadastrar produto');
       return;
     }
     const setoresV = SETORES.filter((st) => produtos.some((p) => setorDe(p) === st));
@@ -2472,9 +2472,9 @@
   const ASSUNTO_CAMERA = 'ForeseeEntrada';
   function codigoRobo(token) {
     return [
-      '// Robô contador do Foresee · ' + S.loja.nome.replace(/[\r\n]/g, ' '),
-      '// Conta os e-mails que a câmera manda quando vê uma pessoa na porta e envia só os horários para o Foresee.',
-      '// Roda sozinho na nuvem do Google a cada 5 minutos. Nenhuma imagem é enviada ao Foresee.',
+      '// Robô contador do app · ' + S.loja.nome.replace(/[\r\n]/g, ' '),
+      '// Conta os e-mails que a câmera manda quando vê uma pessoa na porta e envia só os horários para o app.',
+      '// Roda sozinho na nuvem do Google a cada 5 minutos. Nenhuma imagem é enviada ao app.',
       '// Para ligar: escolha a função "instalar" no menu de cima e clique em Executar (só uma vez).',
       '',
       "var FORESEE_URL = '" + CFG.url + "';",
@@ -2493,9 +2493,9 @@
       '    headers: { apikey: FORESEE_CHAVE },',
       '    payload: JSON.stringify({ p_token: CODIGO_LOJA, p_momentos: lote.map(function (m) { return m.getDate().toISOString(); }) })',
       '  });',
-      "  if (resp.getResponseCode() !== 200) { console.log('O Foresee recusou: ' + resp.getContentText()); return; }",
+      "  if (resp.getResponseCode() !== 200) { console.log('O app recusou: ' + resp.getContentText()); return; }",
       '  lote.forEach(function (m) { m.moveToTrash(); });',
-      "  console.log(lote.length + ' passagem(ns) enviada(s) ao Foresee.');",
+      "  console.log(lote.length + ' passagem(ns) enviada(s) ao app.');",
       '}',
       '',
       'function instalar() {',
@@ -2547,7 +2547,7 @@
           <div class="card"><h2>${ic.phone.replace('<svg', '<svg style="width:20px;height:20px"')} Instalar no celular</h2>
             <p class="small muted"><b style="color:var(--ink)">iPhone:</b> abra no Safari, toque em Compartilhar e depois em "Adicionar à Tela de Início".</p>
             <p class="small muted" style="margin-top:8px"><b style="color:var(--ink)">Android:</b> no Chrome, toque nos 3 pontinhos e em "Instalar app".</p></div>
-        </div><p class="tiny faint" style="text-align:center;margin-top:18px">Foresee ${esc(CFG.versao || '')}</p>`;
+        </div><p class="tiny faint" style="text-align:center;margin-top:18px">Belo Estilo ${esc(CFG.versao || '')}</p>`;
       $('#aj-trocar').addEventListener('click', trocarLoja);
       $('#aj-sair').addEventListener('click', sair);
       return;
@@ -2568,10 +2568,10 @@
         </form>
         <div class="card"><h2>${ic.users.replace('<svg', '<svg style="width:20px;height:20px"')} Equipe</h2><div id="equipe">${carregandoHTML()}</div>
           ${dono() ? `<div class="section-title" style="margin-top:16px">Código de convite</div>
-            <p class="small muted" style="margin-bottom:10px">Quem trabalha na loja cria a conta no Foresee e digita este código. Entra como <b>vendedor</b> (só vendas). Você pode mudar para gerente na lista acima.</p>
+            <p class="small muted" style="margin-bottom:10px">Quem trabalha na loja cria a conta no app e digita este código. Entra como <b>vendedor</b> (só vendas). Você pode mudar para gerente na lista acima.</p>
             <div class="codigo-convite" id="codigo">${esc(L.codigo_convite)}</div>
             <div class="grid" style="grid-template-columns:1fr 1fr;margin-top:10px">
-              <a class="btn" id="zap-convite" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Oi! Vamos usar o Foresee na ${L.nome}. Abra ${url}, crie sua conta e escolha "Entrar com código de convite". O código é: ${L.codigo_convite}`)}">${ic.chat}Enviar</a>
+              <a class="btn" id="zap-convite" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Oi! Vamos usar o app na ${L.nome}. Abra ${url}, crie sua conta e escolha "Entrar com código de convite". O código é: ${L.codigo_convite}`)}">${ic.chat}Enviar</a>
               <button class="btn" type="button" id="novo-codigo">Trocar código</button></div>` : ''}
         </div>
         ${dono() ? `<div class="card"><h2>${ic.tag.replace('<svg', '<svg style="width:20px;height:20px"')} Vendedores e comissão <button class="link-btn acao" type="button" id="novo-vend">+ Adicionar</button></h2>
@@ -2597,7 +2597,7 @@
         <div class="card"><h2>${ic.key.replace('<svg', '<svg style="width:20px;height:20px"')} Sua conta</h2>
           <p class="small muted">Entrou como <b style="color:var(--ink)">${esc(S.user.email)}</b></p>
           <button class="btn perigo" type="button" id="aj-sair" style="margin-top:12px">${ic.logout}Sair da conta</button>
-          <p class="tiny faint" style="margin-top:14px">Foresee ${esc(CFG.versao || '')}</p></div>
+          <p class="tiny faint" style="margin-top:14px">Belo Estilo ${esc(CFG.versao || '')}</p></div>
       </div>`;
 
     const f = $('#f-ajuste-loja');
@@ -2628,8 +2628,8 @@
       const txt = {
         ligado: '<span class="badge ok">Ativada neste aparelho</span>',
         desligado: '<span class="badge">Desativada neste aparelho</span>',
-        bloqueado: '<span class="badge danger">Bloqueada</span> Libere as notificações do Foresee nos ajustes do celular.',
-        'sem-suporte': ehIOS() && !instalado() ? '<span class="badge warn">Instale primeiro</span> No iPhone, a notificação só funciona com o Foresee na Tela de Início (veja abaixo). Depois abra por lá e ative aqui.' : '<span class="badge warn">Indisponível</span> Este navegador não recebe notificações.'
+        bloqueado: '<span class="badge danger">Bloqueada</span> Libere as notificações do app nos ajustes do celular.',
+        'sem-suporte': ehIOS() && !instalado() ? '<span class="badge warn">Instale primeiro</span> No iPhone, a notificação só funciona com o app na Tela de Início (veja abaixo). Depois abra por lá e ative aqui.' : '<span class="badge warn">Indisponível</span> Este navegador não recebe notificações.'
       };
       est.innerHTML = txt[e];
       bt.innerHTML = e === 'ligado' ? '<button class="btn" type="button" id="push-teste">Testar</button><button class="btn perigo" type="button" id="push-off">Desativar</button>'
@@ -2783,7 +2783,7 @@
       <div class="card" style="padding:4px 14px"><div class="lista">${itens.map(([h, i, t, s]) => `<a class="item" href="${h}"><div class="avatar cinza">${i.replace('<svg', '<svg style="width:20px;height:20px"')}</div><div class="grow"><div class="tit">${t}</div><div class="sub">${s}</div></div>${ic.chevRight.replace('<svg', '<svg style="width:18px;height:18px;color:var(--ink-3)"')}</a>`).join('')}
         <button class="item" type="button" id="mais-sair"><div class="avatar cinza">${ic.logout.replace('<svg', '<svg style="width:20px;height:20px"')}</div><div class="grow"><div class="tit">Sair da conta</div><div class="sub">${esc(S.user.email)}</div></div></button>
       </div></div>
-      <p class="tiny faint" style="text-align:center;margin-top:18px">Foresee ${esc(CFG.versao || '')}</p>`;
+      <p class="tiny faint" style="text-align:center;margin-top:18px">Belo Estilo ${esc(CFG.versao || '')}</p>`;
     $('#mais-sair').addEventListener('click', sair);
   };
 
@@ -2793,7 +2793,7 @@
   // Proteção contra o app ser aberto escondido dentro de outro site (clickjacking):
   // dentro de um quadro ele não funciona, só mostra o link para abrir direto.
   if (window.top !== window.self) {
-    app.innerHTML = `<div class="entrada"><div class="entrada-box"><div class="card"><h2>Abra o Foresee direto</h2><p class="muted" style="margin-top:8px">Por segurança, o Foresee não funciona dentro de outro site.</p><a class="btn prim" style="margin-top:14px" href="${esc(location.href)}" target="_top" rel="noopener">Abrir o Foresee</a></div></div></div>`;
+    app.innerHTML = `<div class="entrada"><div class="entrada-box"><div class="card"><h2>Abra o app direto</h2><p class="muted" style="margin-top:8px">Por segurança, o app não funciona dentro de outro site.</p><a class="btn prim" style="margin-top:14px" href="${esc(location.href)}" target="_top" rel="noopener">Abrir o app</a></div></div></div>`;
     return;
   }
   window.addEventListener('hashchange', rotear);
