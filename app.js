@@ -19,6 +19,12 @@
   // ------------------------------------------------------------------
   const svg = (p) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
   const ic = {
+    cal: svg('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/>'),
+    funil: svg('<path d="M3 5h18l-7 8v6l-4 2v-8z"/>'),
+    micro: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M11 8v6M8 11h6"/>'),
+    doc: svg('<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>'),
+    dre: svg('<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/>'),
+    gear: svg('<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14 3h-4l-.6 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2L10 21h4l.6-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/>'),
     home: svg('<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>'),
     bag: svg('<path d="M5 8h14l-1 12H6z"/><path d="M9 8a3 3 0 0 1 6 0"/>'),
     receipt: svg('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>'),
@@ -492,8 +498,9 @@
   function montarShell() {
     const itens = soVendedor() ? [['vendas', 'Minhas vendas', ic.receipt], ['ajustes', 'Minha conta', ic.sliders]] : [
       ['hoje', 'Hoje', svg('<path d="M3 12h4l3-8 4 16 3-8h4"/>')], ['inicio', 'Mês', ic.home], ['vendas', 'Vendas', ic.receipt], ['produtos', 'Produtos e estoque', ic.shirt],
-      ['clientes', 'Clientes', ic.users], ...(dono() ? [['despesas', 'Despesas e lucro', ic.wallet], ['dre', 'DRE por setor', ic.receipt]] : []),
-      ['ajustes', 'Loja e equipe', ic.sliders]
+      ['clientes', 'Clientes', ic.users], ...(dono() ? [['despesas', 'Despesas', ic.wallet], ['dre', 'DRE', ic.dre]] : []),
+      ['funil', 'Funil', ic.funil], ['micro', 'Micro', ic.micro], ['boletim', 'Boletim', ic.doc],
+      ['ajustes', 'Ajustes', ic.gear]
     ];
     app.innerHTML = `<div class="shell">
       <aside class="sidebar">
@@ -515,13 +522,11 @@
         <a class="navbtn" data-rota="vendas" href="#/vendas">${ic.receipt}<span>Minhas vendas</span></a>
         <a class="navbtn vender" data-rota="vender" href="#/vender"><span class="bolha">${ic.plus}</span><span>Vender</span></a>
         <a class="navbtn" data-rota="ajustes" href="#/ajustes">${ic.sliders}<span>Conta</span></a>
-      </nav>` : `<nav class="bottomnav" aria-label="Menu">
-        <a class="navbtn" data-rota="hoje" href="#/hoje">${svg('<path d="M3 12h4l3-8 4 16 3-8h4"/>')}<span>Hoje</span></a>
-        <a class="navbtn" data-rota="inicio" href="#/inicio">${ic.home}<span>Mês</span></a>
-        <a class="navbtn vender" data-rota="vender" href="#/vender"><span class="bolha">${ic.plus}</span><span>Vender</span></a>
-        <a class="navbtn" data-rota="produtos" href="#/produtos">${ic.shirt}<span>Produtos</span></a>
-        <a class="navbtn" data-rota="mais" href="#/mais">${ic.dots}<span>Mais</span></a>
-      </nav>`}</div>`;
+      </nav>` : `<nav class="bottomnav tabs8" aria-label="Menu" style="grid-template-columns:repeat(${dono() ? 8 : 7},1fr)">
+        ${[['hoje', 'Hoje', svg('<path d="M3 12h4l3-8 4 16 3-8h4"/>')], ['inicio', 'Mês', ic.cal], ...(dono() ? [['dre', 'DRE', ic.dre]] : []), ['funil', 'Funil', ic.funil], ['clientes', 'Clientes', ic.users], ['micro', 'Micro', ic.micro], ['boletim', 'Boletim', ic.doc], ['ajustes', 'Ajustes', ic.gear]]
+          .map(([r, t, i]) => `<a class="navbtn" data-rota="${r}" href="#/${r}">${i}<span>${t}</span></a>`).join('')}
+      </nav>
+      <a class="fab-vender" href="#/vender" aria-label="Nova venda">${ic.plus}</a>`}</div>`;
     $('#btn-olho').addEventListener('click', () => {
       S.ocultar = !S.ocultar;
       LS.set('ocultar', S.ocultar);
@@ -586,7 +591,8 @@
     $$('[data-rota]').forEach((a) => {
       const r = a.dataset.rota;
       const ativo = r === rota || (r === 'produtos' && rota === 'produto') || (r === 'clientes' && rota === 'cliente') ||
-        (a.classList.contains('navbtn') && r === 'mais' && grupoMais.includes(rota));
+        (a.classList.contains('navbtn') && r === 'mais' && grupoMais.includes(rota)) ||
+        (r === 'ajustes' && ['vendas', 'venda', 'produtos', 'produto', 'despesas', 'mais'].includes(rota));
       a.classList.toggle('ativo', ativo);
     });
     window.scrollTo(0, 0);
@@ -2858,6 +2864,122 @@
   }
 
   // MAIS (menu do celular)
+
+  // ---------- Funil, Micro e Boletim (igual às abas do App Belor, com os dados do Foresee) ----------
+  const corStatus = (p) => (p >= 1 ? 'good' : p >= .8 ? 'warn' : 'bad');
+  const chipHTML = (cls, txt) => `<span class="chip ${cls}">${txt}</span>`;
+
+  TELAS.funil = async function (v, _, token) {
+    const dias = S.funilDias || 30;
+    v.innerHTML = `<h1 class="page">Funil</h1><p class="page-sub">Do link da bio até a venda</p>
+      <div class="seg" style="display:grid;grid-auto-flow:column;grid-auto-columns:1fr;margin-bottom:14px">${[7, 30].map((d) => `<button type="button" data-d="${d}" class="${d === dias ? 'ativo' : ''}">${d} dias</button>`).join('')}</div>
+      <div id="funil-c">${carregandoHTML()}</div>`;
+    $$('[data-d]', v).forEach((b) => b.addEventListener('click', () => { S.funilDias = +b.dataset.d; TELAS.funil(v, '', ++rotaToken); }));
+    const ini = addDias(new Date(), -(dias - 1)); ini.setHours(0, 0, 0, 0);
+    let bio, cli, vend;
+    try {
+      [bio, cli, vend] = await Promise.all([
+        run(sb.from('bio_cliques').select('dia, origem, botao, qtd').eq('loja_id', S.loja.id).gte('dia', isoData(ini))).catch(() => []),
+        run(sb.from('clientes').select('id').eq('loja_id', S.loja.id).gte('created_at', ini.toISOString())),
+        run(sb.from('vendas').select('total, cliente_id').eq('loja_id', S.loja.id).eq('status', 'concluida').gte('data', ini.toISOString()))
+      ]);
+    } catch (e) { if (vivo(token)) $('#funil-c').innerHTML = erroHTML(e); return; }
+    if (!vivo(token)) return;
+    const q = (ls) => ls.reduce((t, r) => t + (Number(r.qtd) || 0), 0);
+    const visitas = q((bio || []).filter((r) => r.botao === 'visitas'));
+    const cliques = q((bio || []).filter((r) => r.botao !== 'visitas'));
+    const novos = (cli || []).length, nVendas = (vend || []).length, fat = (vend || []).reduce((t, x) => t + (Number(x.total) || 0), 0);
+    const etapas = [['Visitas na bio', visitas, 'abriram o link'], ['Cliques nos botões', cliques, 'WhatsApp, loja, barbearia...'], ['Clientes novos', novos, 'cadastrados na loja'], ['Vendas', nVendas, money(fat) + ' vendidos']];
+    const mx = Math.max(...etapas.map((e) => e[1]), 1);
+    let pior = null;
+    etapas.forEach((e, i) => { if (i > 0 && etapas[i - 1][1] > 0) { const t = e[1] / etapas[i - 1][1]; if (!pior || t < pior.t) pior = { t, de: etapas[i - 1][0], para: e[0] }; } });
+    const origem = {}; (bio || []).filter((r) => r.botao === 'visitas').forEach((r) => { origem[r.origem || 'outros'] = (origem[r.origem || 'outros'] || 0) + (Number(r.qtd) || 0); });
+    $('#funil-c').innerHTML = `<div class="card"><div class="card-h"><span class="card-t">Passo a passo</span><span class="card-a">últimos ${dias} dias</span></div>
+      ${etapas.map(([nm, val, sub], i) => `<div style="margin-bottom:14px"><div class="hb-top"><span>${nm}</span><span>${val.toLocaleString('pt-BR')}${i > 0 && etapas[i - 1][1] > 0 ? ` <i>· ${Math.round(val / etapas[i - 1][1] * 100)}% da etapa anterior</i>` : ''}</span></div>
+        <div class="hb-track" style="height:12px"><div class="hb-fill" style="width:${Math.max(val / mx * 100, val ? 3 : 0)}%;background:linear-gradient(90deg,var(--gold),var(--gold-strong))"></div></div><div class="tiny faint" style="margin-top:4px">${sub}</div></div>`).join('')}
+      ${pior ? `<div class="rd-ins ${pior.t < .1 ? 'ruim' : ''}" style="margin-top:6px"><b>Onde mais se perde:</b> de “${pior.de}” para “${pior.para}” só ${Math.round(pior.t * 100)}% avançam.</div>` : '<div class="rd-ins">Ainda sem dados do link da bio neste período.</div>'}</div>
+      ${Object.keys(origem).length ? `<div class="card"><div class="card-h"><span class="card-t">De onde vêm as visitas</span></div><div class="hbars">${Object.entries(origem).sort((a, b) => b[1] - a[1]).map(([k, val]) => `<div><div class="hb-top"><span>${esc(k)}</span><span>${val} <i>· ${Math.round(val / (visitas || 1) * 100)}%</i></span></div><div class="hb-track"><div class="hb-fill" style="width:${val / (visitas || 1) * 100}%;background:var(--s1)"></div></div></div>`).join('')}</div></div>` : ''}`;
+  };
+
+  TELAS.micro = async function (v, _, token) {
+    v.innerHTML = `<h1 class="page">Micro</h1><p class="page-sub">Os números pequenos que decidem o mês (mês atual × mês passado)</p><div id="micro-c">${carregandoHTML()}</div>`;
+    const m0 = inicioMes(), m1 = inicioMes(m0, -1), m2 = inicioMes(m0, 1);
+    const pegar = (de, ate) => run(sb.from('vendas').select('total, pecas, cliente_id, status').eq('loja_id', S.loja.id).gte('data', de.toISOString()).lt('data', ate.toISOString()));
+    let a, b, sa, sb2;
+    try {
+      [a, b, sa, sb2] = await Promise.all([pegar(m0, m2), pegar(m1, m0),
+        dono() ? run(sb.rpc('vendas_por_setor', { p_loja: S.loja.id, p_inicio: m0.toISOString(), p_fim: m2.toISOString() })).catch(() => null) : null,
+        dono() ? run(sb.rpc('vendas_por_setor', { p_loja: S.loja.id, p_inicio: m1.toISOString(), p_fim: m0.toISOString() })).catch(() => null) : null]);
+    } catch (e) { if (vivo(token)) $('#micro-c').innerHTML = erroHTML(e); return; }
+    if (!vivo(token)) return;
+    const res = (ls) => { const ok = ls.filter((x) => x.status === 'concluida'); const fat = ok.reduce((t, x) => t + Number(x.total), 0), pc = ok.reduce((t, x) => t + Number(x.pecas || 0), 0);
+      return { n: ok.length, fat, ticket: ok.length ? fat / ok.length : 0, pa: ok.length ? pc / ok.length : 0, cad: ok.length ? ok.filter((x) => x.cliente_id).length / ok.length : 0, canc: ls.length ? ls.filter((x) => x.status === 'cancelada').length / ls.length : 0 }; };
+    const A = res(a), B = res(b);
+    const marg = (ls) => { if (!ls) return null; const r = ls.reduce((t, x) => t + Number(x.vendido || 0), 0), l = ls.reduce((t, x) => t + Number(x.lucro || 0), 0); return r ? l / r : null; };
+    const mA = marg(sa), mB = marg(sb2);
+    const metricas = [
+      ['Vendas', 'quantas vendas fechadas', A.n, B.n, (x) => String(Math.round(x)), true],
+      ['Ticket médio', 'quanto cada cliente gasta', A.ticket, B.ticket, money, true],
+      ['Peças por venda', 'quantas peças levam juntas', A.pa, B.pa, (x) => n1(x), true],
+      ['Clientes cadastrados', 'vendas com cliente no cadastro', A.cad, B.cad, (x) => pct(x), true],
+      ['Cancelamentos', 'vendas canceladas (quanto menos, melhor)', A.canc, B.canc, (x) => pct(x, 1), false]
+    ];
+    if (mA !== null) metricas.push(['Margem bruta', 'quanto sobra depois do custo', mA, mB || 0, (x) => pct(x), true]);
+    $('#micro-c').innerHTML = `<div class="card flush">${metricas.map(([nm, ds, cur, prev, f, bom]) => {
+      const r = prev > 0 ? cur / prev : (cur > 0 ? 1 : 0), p = bom ? r : (cur <= prev ? 1 : prev > 0 ? prev / cur : 0);
+      const vazio = !cur && !prev, st = vazio ? 'warn' : corStatus(p), dif = prev > 0 ? Math.round((cur / prev - 1) * 100) : null;
+      const larg = Math.min(100, Math.max(cur, prev) > 0 ? cur / Math.max(cur, prev) * 100 : 0), marca = Math.max(cur, prev) > 0 ? prev / Math.max(cur, prev) * 100 : 0;
+      return `<div class="metric"><div class="m-top"><div><div class="m-name">${nm}</div><div class="m-desc">${ds}</div></div>${chipHTML(vazio ? '' : st, vazio ? 'Sem dados' : st === 'good' ? 'Bom' : st === 'warn' ? 'Atenção' : 'Ruim')}</div>
+        <div class="m-vals"><span class="m-v">${f(cur)}</span><span class="m-t">mês passado ${f(prev)}${dif !== null ? ` · <b class="${(dif >= 0) === bom ? 'up' : 'down'}">${dif >= 0 ? '+' : ''}${dif}%</b>` : ''}</span></div>
+        <div class="bullet"><div class="bf ${st}" style="width:${larg}%"></div><div class="bt" style="left:${marca}%"></div></div></div>`; }).join('')}</div>
+      <p class="tiny faint" style="text-align:center">A barrinha branca marca o mês passado.</p>`;
+  };
+
+  TELAS.boletim = async function (v, _, token) {
+    v.innerHTML = `<h1 class="page">Boletim</h1><p class="page-sub">${cap(new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }))}</p><div id="bol-c">${carregandoHTML()}</div>`;
+    const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+    const sem = addDias(hoje, -7);
+    let vs, prods, clis;
+    try {
+      [vs, prods, clis] = await Promise.all([
+        run(sb.from('vendas').select('total, pecas, cliente_id, data').eq('loja_id', S.loja.id).eq('status', 'concluida').gte('data', sem.toISOString())),
+        carregarProdutos().catch(() => []),
+        run(sb.from('clientes').select('id').eq('loja_id', S.loja.id).limit(1))
+      ]);
+    } catch (e) { if (vivo(token)) $('#bol-c').innerHTML = erroHTML(e); return; }
+    if (!vivo(token)) return;
+    const hojeV = vs.filter((x) => new Date(x.data) >= hoje), fatH = hojeV.reduce((t, x) => t + Number(x.total), 0);
+    const diaSem = hoje.getDay(); const mesmoDia = vs.filter((x) => { const d = new Date(x.data); return d >= sem && d < addDias(sem, 1); });
+    const fatS = mesmoDia.reduce((t, x) => t + Number(x.total), 0);
+    const metaDia = (Number(S.loja.meta_mensal) || 0) / diasNoMes(new Date());
+    const baixos = (prods || []).filter((p) => p.baixo || p.zerado), zerados = (prods || []).filter((p) => p.zerado);
+    const semCad = hojeV.length ? hojeV.filter((x) => !x.cliente_id).length / hojeV.length : 0;
+    const prog = metaDia ? fatH / metaDia : null;
+    const manchete = !hojeV.length ? 'Ainda sem vendas hoje. Hora de chamar cliente.' : prog !== null && prog >= 1 ? `Meta do dia batida: ${money(fatH)} vendidos!` : `${hojeV.length === 1 ? '1 venda' : hojeV.length + ' vendas'} hoje, ${money(fatH)} no caixa.`;
+    const leituras = [['Vendas', `${money(fatH)} hoje${fatS ? ` · há 7 dias foram ${money(fatS)}` : ''}`],
+      ['Meta', prog === null ? 'Defina a meta do mês em Ajustes.' : `${Math.round(prog * 100)}% da meta do dia (${money(metaDia)})`],
+      ['Estoque', baixos.length ? `${baixos.length} produto(s) com estoque baixo${zerados.length ? `, ${zerados.length} zerado(s)` : ''}` : 'Estoque em dia'],
+      ['Cadastro', hojeV.length ? `${Math.round((1 - semCad) * 100)}% das vendas de hoje têm cliente cadastrado` : 'Sem vendas para medir']];
+    const fazer = [];
+    if (zerados.length) fazer.push(`Repor ${esc(zerados.slice(0, 3).map((p) => p.nome).join(', '))}${zerados.length > 3 ? ' e outros' : ''}: já zerou.`);
+    else if (baixos.length) fazer.push(`Ver reposição de ${esc(baixos.slice(0, 3).map((p) => p.nome).join(', '))}: está acabando.`);
+    if (hojeV.length && semCad > .4) fazer.push('Pedir o cadastro do cliente em toda venda: mais da metade ficou sem.');
+    if (prog !== null && prog < 1) fazer.push('Chamar clientes no WhatsApp e postar um story para fechar a meta do dia.');
+    if (!fazer.length) fazer.push('Tudo certo por aqui. Segue o jogo.');
+    $('#bol-c').innerHTML = `<div class="card hero"><div class="hero-l">Resumo do dia</div><p class="manchete">${manchete}</p></div>
+      <div class="card"><div class="card-h"><span class="card-t">Como está</span></div>${leituras.map(([l, t]) => `<div class="reading"><div class="rl">${l}</div><div class="rt">${t}</div></div>`).join('')}</div>
+      <div class="card"><div class="card-h"><span class="card-t">O que fazer hoje</span></div>${fazer.map((t, i) => `<div class="todo"><div class="tn">${i + 1}</div><div>${t}</div></div>`).join('')}</div>`;
+  };
+
+  // Ajustes ganha atalhos para o que saiu da barra de baixo
+  const ajustesOriginal = TELAS.ajustes;
+  TELAS.ajustes = async function (v, a, t) {
+    await ajustesOriginal(v, a, t);
+    if (!vivo(t) || soVendedor()) return;
+    const atalhos = [['#/vendas', ic.receipt, 'Vendas'], ['#/produtos', ic.shirt, 'Produtos e estoque'], ...(dono() ? [['#/despesas', ic.wallet, 'Despesas']] : []), ['#/mais', ic.dots, 'Mais opções']];
+    v.insertAdjacentHTML('afterbegin', `<div class="card" style="padding:4px 14px"><div class="lista">${atalhos.map(([h, i, tx]) => `<a class="item" href="${h}"><div class="avatar cinza">${i.replace('<svg', '<svg style="width:20px;height:20px"')}</div><div class="grow"><div class="tit">${tx}</div></div>${ic.chevRight.replace('<svg', '<svg style="width:18px;height:18px;color:var(--ink-3)"')}</a>`).join('')}</div></div>`);
+  };
+
   TELAS.mais = function (v) {
     const itens = [
       ['#/clientes', ic.users, 'Clientes', 'Cadastro, sumidos, aniversariantes'],
