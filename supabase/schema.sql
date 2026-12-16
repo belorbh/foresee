@@ -71,6 +71,10 @@ alter table public.produtos add constraint produtos_tipo_check
   check (tipo in ('roupa', 'celular', 'capinha', 'pelicula', 'adesivo', 'acessorio', 'servico', 'outro'));
 -- Setor = negócio dentro da loja, cada um com seu dono (Roupas, Imax, Adesivos, Barbearia). Vazio = pelo tipo.
 alter table public.produtos add column if not exists setor text;
+-- Promoção "a cada N por R$ X" (ex.: cartela de adesivo, 3 por R$ 50) e comissão fixa por unidade (só o dono vê).
+alter table public.produtos add column if not exists promo_qtd integer check (promo_qtd is null or promo_qtd >= 2);
+alter table public.produtos add column if not exists promo_preco numeric(12,2) check (promo_preco is null or promo_preco >= 0);
+alter table public.produtos add column if not exists comissao_un numeric(12,2) not null default 0 check (comissao_un >= 0);
 alter table public.produtos drop constraint if exists produtos_setor_check;
 alter table public.produtos add constraint produtos_setor_check check (setor is null or char_length(setor) between 1 and 40);
 
@@ -126,6 +130,7 @@ create table if not exists public.venda_itens (
   foreign key (produto_id, loja_id)  references public.produtos(id, loja_id)  on delete set null (produto_id),
   foreign key (variacao_id, loja_id) references public.variacoes(id, loja_id) on delete set null (variacao_id)
 );
+alter table public.venda_itens add column if not exists comissao_item numeric(12,2) not null default 0;
 
 create table if not exists public.movimentos_estoque (
   id           uuid primary key default gen_random_uuid(),
@@ -400,10 +405,12 @@ begin
   if coalesce(trim(p_produto->>'nome'), '') = '' then raise exception 'Dê um nome ao produto.'; end if;
 
   if v_id is null then
-    insert into produtos (loja_id, nome, categoria, marca, custo, preco, tipo, setor)
+    insert into produtos (loja_id, nome, categoria, marca, custo, preco, tipo, setor, promo_qtd, promo_preco, comissao_un)
     values (p_loja, trim(p_produto->>'nome'),
             nullif(trim(p_produto->>'categoria'), ''), nullif(trim(p_produto->>'marca'), ''),
-            coalesce((p_produto->>'custo')::numeric, 0), coalesce((p_produto->>'preco')::numeric, 0), v_tipo, nullif(trim(p_produto->>'setor'), ''))
+            coalesce((p_produto->>'custo')::numeric, 0), coalesce((p_produto->>'preco')::numeric, 0), v_tipo, nullif(trim(p_produto->>'setor'), ''),
+            nullif(p_produto->>'promo_qtd', '')::int, nullif(p_produto->>'promo_preco', '')::numeric,
+            case when eh_dono(p_loja) then coalesce(nullif(p_produto->>'comissao_un', '')::numeric, 0) else 0 end)
     returning id into v_id;
   else
     update produtos set
@@ -414,6 +421,9 @@ begin
       preco = coalesce((p_produto->>'preco')::numeric, 0),
       tipo = case when p_produto ? 'tipo' then v_tipo else tipo end,
       setor = case when p_produto ? 'setor' then nullif(trim(p_produto->>'setor'), '') else setor end,
+      promo_qtd = case when p_produto ? 'promo_qtd' then nullif(p_produto->>'promo_qtd', '')::int else promo_qtd end,
+      promo_preco = case when p_produto ? 'promo_preco' then nullif(p_produto->>'promo_preco', '')::numeric else promo_preco end,
+      comissao_un = case when eh_dono(p_loja) and p_produto ? 'comissao_un' then coalesce(nullif(p_produto->>'comissao_un', '')::numeric, 0) else comissao_un end,
       ativo = true,
       updated_at = now()
     where id = v_id and loja_id = p_loja;
@@ -528,6 +538,11 @@ declare
   v_data      timestamptz := coalesce(p_data, now());
   v_canal     text := coalesce(nullif(trim(p_canal), ''), 'Loja física');
   v_pct       numeric := 0;
+  v_comis     numeric(12,2);
+  v_total_it  numeric(12,2);
+  v_pu        integer;      -- unidades que entram na promoção nesta linha
+  v_rest      jsonb := '{}'::jsonb;   -- unidades de promoção ainda livres, por produto (vale somando todas as linhas do produto)
+  v_ini       record;
 begin
   if v_uid is null then raise exception 'Faça login novamente.'; end if;
   if v_data > now() + interval '10 minutes' then raise exception 'A data da venda não pode ser no futuro.'; end if;
@@ -558,11 +573,23 @@ begin
             greatest(coalesce(p_parcelas, 1), 1), nullif(trim(p_obs), ''))
     returning id into v_venda;
 
+  -- promoção "a cada N por R$ X": conta as unidades do mesmo produto somando todas as linhas (estampas diferentes valem juntas)
+  for v_ini in
+    select p.id as pid, p.promo_qtd, sum((e->>'quantidade')::int) as q
+      from jsonb_array_elements(p_itens) e
+      join variacoes va on va.id = nullif(e->>'variacao_id', '')::uuid and va.loja_id = p_loja
+      join produtos p on p.id = va.produto_id
+     where p.promo_qtd is not null and p.promo_preco is not null
+     group by p.id, p.promo_qtd
+  loop
+    v_rest := v_rest || jsonb_build_object(v_ini.pid::text, (v_ini.q / v_ini.promo_qtd) * v_ini.promo_qtd);
+  end loop;
+
   for v_item in select * from jsonb_array_elements(p_itens) loop
     v_qtd := (v_item->>'quantidade')::integer;
     if v_qtd is null or v_qtd <= 0 then raise exception 'Quantidade inválida.'; end if;
 
-    select va.id, va.produto_id, va.tamanho, va.cor, va.estoque, p.nome, p.preco, p.custo, p.tipo
+    select va.id, va.produto_id, va.tamanho, va.cor, va.estoque, p.nome, p.preco, p.custo, p.tipo, p.promo_qtd, p.promo_preco, p.comissao_un
       into v_var
       from variacoes va join produtos p on p.id = va.produto_id
       where va.id = nullif(v_item->>'variacao_id', '')::uuid and va.loja_id = p_loja
@@ -576,10 +603,23 @@ begin
     v_preco := round(coalesce((v_item->>'preco_unit')::numeric, v_var.preco), 2);
     if v_preco < 0 then raise exception 'Preço inválido.'; end if;
 
-    insert into venda_itens (loja_id, venda_id, produto_id, variacao_id, descricao, quantidade, preco_unit, custo_unit, total)
+    v_total_it := v_qtd * v_preco;
+    v_comis := v_qtd * v_var.comissao_un;
+    v_pu := 0;
+    if v_var.promo_qtd is not null and v_var.promo_preco is not null and v_preco = round(v_var.preco, 2) then   -- preço mudado à mão: sem promoção
+      v_pu := least(v_qtd, coalesce((v_rest->>(v_var.produto_id::text))::int, 0));
+      v_rest := v_rest || jsonb_build_object(v_var.produto_id::text, coalesce((v_rest->>(v_var.produto_id::text))::int, 0) - v_pu);
+      if v_pu > 0 then
+        v_total_it := round(v_pu * v_var.promo_preco / v_var.promo_qtd + (v_qtd - v_pu) * v_preco, 2);
+        -- em cada grupo da promoção, uma unidade não rende comissão (ex.: 3 por 50: comissão só de 2)
+        v_comis := round((v_qtd - v_pu::numeric / v_var.promo_qtd) * v_var.comissao_un, 2);
+      end if;
+    end if;
+
+    insert into venda_itens (loja_id, venda_id, produto_id, variacao_id, descricao, quantidade, preco_unit, custo_unit, total, comissao_item)
       values (p_loja, v_venda, v_var.produto_id, v_var.id,
               v_var.nome || ' · ' || v_var.tamanho || case when v_var.cor <> '' then ' · ' || v_var.cor else '' end,
-              v_qtd, v_preco, v_var.custo, v_qtd * v_preco);
+              v_qtd, round(v_total_it / v_qtd, 2), v_var.custo, v_total_it, v_comis);
 
     if v_var.tipo <> 'servico' then   -- serviço (ex.: aplicação de película) não mexe no estoque
       update variacoes set estoque = estoque - v_qtd where id = v_var.id returning estoque into v_saldo;
@@ -587,7 +627,7 @@ begin
         values (p_loja, v_var.id, 'venda', -v_qtd, v_saldo, v_venda, v_uid);
     end if;
 
-    v_subtotal := v_subtotal + v_qtd * v_preco;
+    v_subtotal := v_subtotal + v_total_it;
     v_custo    := v_custo + v_qtd * v_var.custo;
     v_pecas    := v_pecas + v_qtd;
   end loop;
@@ -1097,8 +1137,9 @@ returns text language sql immutable set search_path = public as $$
                               when 'adesivo' then 'Adesivos' else 'Imax' end)
 $$;
 
+drop function if exists public.vendas_por_setor(uuid, timestamptz, timestamptz);
 create or replace function public.vendas_por_setor(p_loja uuid, p_inicio timestamptz, p_fim timestamptz)
-returns table (setor text, vendido numeric, itens bigint, lucro numeric)
+returns table (setor text, vendido numeric, itens bigint, lucro numeric, comissao numeric)
 language plpgsql security definer set search_path = public as $$
 declare v_dono boolean := eh_dono(p_loja);
 begin
@@ -1109,7 +1150,8 @@ begin
            round(sum(i.total * case when v.subtotal > 0 then (v.subtotal - v.desconto) / v.subtotal else 1 end), 2) as vendido,
            sum(i.quantidade)::bigint as itens,
            case when v_dono then round(sum(i.total * case when v.subtotal > 0 then (v.subtotal - v.desconto) / v.subtotal else 1 end
-                                           - i.quantidade * i.custo_unit), 2) end as lucro
+                                           - i.quantidade * i.custo_unit), 2) end as lucro,
+           case when v_dono then round(sum(i.comissao_item), 2) end as comissao
       from venda_itens i
       join vendas v on v.id = i.venda_id
       left join produtos pr on pr.id = i.produto_id
@@ -1122,11 +1164,12 @@ end $$;
 -- ---------- Custos (só o dono) -----------------------------------------
 -- O custo das peças é escondido de gerente e vendedor nas consultas diretas (veja Permissões).
 -- O dono pega por aqui.
+drop function if exists public.custos_produtos(uuid);
 create or replace function public.custos_produtos(p_loja uuid)
-returns table (produto_id uuid, custo numeric) language plpgsql stable security definer set search_path = public as $$
+returns table (produto_id uuid, custo numeric, comissao_un numeric) language plpgsql stable security definer set search_path = public as $$
 begin
   if not eh_dono(p_loja) then raise exception 'Só o dono vê o custo das peças.'; end if;
-  return query select p.id, p.custo from produtos p where p.loja_id = p_loja;
+  return query select p.id, p.custo, p.comissao_un from produtos p where p.loja_id = p_loja;
 end $$;
 
 -- ---------- Permissões -----------------------------------------------
@@ -1146,7 +1189,7 @@ grant execute on function public.registrar_bio(text, text, text) to anon;      -
 revoke select on public.produtos    from authenticated;
 revoke select on public.vendas      from authenticated;
 revoke select on public.venda_itens from authenticated;
-grant select (id, loja_id, nome, categoria, marca, preco, ativo, tipo, setor, created_at, updated_at) on public.produtos to authenticated;
+grant select (id, loja_id, nome, categoria, marca, preco, ativo, tipo, setor, promo_qtd, promo_preco, created_at, updated_at) on public.produtos to authenticated;
 grant select (id, loja_id, numero, data, canal, cliente_id, vendedor_id, vendedor_cad_id, vendedor_nome, comissao,
               subtotal, desconto, total, pecas, forma_pagamento, parcelas, status, observacao, cancelada_em, created_at)
   on public.vendas to authenticated;

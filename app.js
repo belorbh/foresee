@@ -606,7 +606,7 @@
     catch (e) {
       if (!/PGRST202|custos_produtos/.test(((e && e.code) || '') + ' ' + ((e && e.message) || ''))) throw e;
       const linhas = await run(sb.from('produtos').select('id, custo').eq('loja_id', S.loja.id));
-      return (linhas || []).map((p) => ({ produto_id: p.id, custo: p.custo }));
+      return (linhas || []).map((p) => ({ produto_id: p.id, custo: p.custo, comissao_un: 0 }));
     }
   }
 
@@ -615,13 +615,17 @@
     const campos = 'id, nome, categoria, marca, preco, ativo, created_at, variacoes(id, tamanho, cor, codigo, estoque, estoque_minimo, ativo)';
     const buscar = (extra) => run(sb.from('produtos').select(campos + extra).eq('loja_id', S.loja.id).order('nome'));
     const [data, custos] = await Promise.all([
-      buscar(', tipo, setor').catch((e) => { if (/tipo|setor/.test((e && e.message) || '')) return buscar(''); throw e; }),   // banco antigo, sem a coluna tipo
+      buscar(', tipo, setor, promo_qtd, promo_preco').catch((e) => { if (/promo_/.test((e && e.message) || '')) return buscar(', tipo, setor'); throw e; })
+        .catch((e) => { if (/tipo|setor/.test((e && e.message) || '')) return buscar(''); throw e; }),   // banco antigo, sem a coluna tipo
       custosDoDono()
     ]);
     const custoDe = new Map((custos || []).map((c) => [c.produto_id, Number(c.custo) || 0]));
+    const comDe = new Map((custos || []).map((c) => [c.produto_id, Number(c.comissao_un) || 0]));
     (data || []).forEach((p) => {
       p.custo = dono() ? (custoDe.get(p.id) || 0) : null;   // gerente e vendedor não recebem o custo
       p.preco = Number(p.preco) || 0;
+      p.comissao_un = dono() ? (comDe.get(p.id) || 0) : 0;
+      p.promo_qtd = p.promo_qtd ? Number(p.promo_qtd) : null; p.promo_preco = p.promo_preco != null ? Number(p.promo_preco) : null;
       p.tipo = p.tipo || 'roupa';
       p.servico = p.tipo === 'servico';
       p.variacoes = (p.variacoes || []).filter((v) => v.ativo).sort(ordemVar);
@@ -806,13 +810,16 @@
     const vh = soma(hoje, 'vendido'), vm = soma(mes, 'vendido');
     const comLucro = mes.some((r) => r.lucro !== null && r.lucro !== undefined);
     const porNome = { Roupas: 'var(--s1)', Imax: 'var(--s2)', Adesivos: 'var(--s3)', Barbearia: 'var(--s4)' };
-    const linha = (r) => [r.setor, Number(r.vendido), money(r.vendido) + (comLucro && r.lucro !== null ? ` · lucro ${money(r.lucro)}` : '')];
+    const liq = (r) => Number(r.lucro || 0) - Number(r.comissao || 0);   // lucro do setor depois da comissão do Marcelo
+    const linha = (r) => [r.setor, Number(r.vendido), money(r.vendido) + (comLucro && r.lucro !== null ? ` · lucro ${money(liq(r))}` : '')];
     let partes = '';
     if (comLucro) {
       const quem = {};
-      mes.forEach((r) => (PARTES_SETOR[r.setor] || []).forEach(([n, x]) => { quem[n] = (quem[n] || 0) + Number(r.lucro || 0) * x / 100; }));
+      mes.forEach((r) => (PARTES_SETOR[r.setor] || []).forEach(([n, x]) => { quem[n] = (quem[n] || 0) + liq(r) * x / 100; }));
+      const comTot = mes.reduce((t, r) => t + Number(r.comissao || 0), 0);
+      if (comTot) quem['Marcelo'] = (quem['Marcelo'] || 0) + comTot;
       const ls = Object.entries(quem).sort((a, b) => b[1] - a[1]);
-      if (ls.length) partes = `<div class="tiny faint" style="margin:12px 0 4px">Lucro do mês de cada um</div><div class="lista">${ls.map(([n, val]) => `<div class="item" style="cursor:default"><span class="grow">${esc(n)}</span><b class="num ${val < 0 ? 'down' : ''}">${money(val)}</b></div>`).join('')}</div>`;
+      if (ls.length) partes = `<div class="tiny faint" style="margin:12px 0 4px">Lucro do mês de cada um${comTot ? ` (inclui ${money(comTot)} de comissão de adesivos)` : ''}</div><div class="lista">${ls.map(([n, val]) => `<div class="item" style="cursor:default"><span class="grow">${esc(n)}</span><b class="num ${val < 0 ? 'down' : ''}">${money(val)}</b></div>`).join('')}</div>`;
     }
     return `<div class="card" style="margin-top:12px" id="card-setores"><h2>Por setor <span class="acao faint">${comLucro ? 'vendas e lucro' : 'vendas'}</span></h2>
       <div class="tiny faint" style="margin-bottom:4px">Hoje</div>
@@ -1300,23 +1307,38 @@
     }
     const item = S.carrinho.find((i) => i.variacao_id === x.id);
     if (item) { item.qtd += 1; item.estoque = x.estoque; }
-    else S.carrinho.push({ variacao_id: x.id, produto_id: p.id, nome: p.nome, tamanho: x.tamanho, cor: x.cor, preco: p.preco, qtd: 1, estoque: x.estoque });
+    else S.carrinho.push({ variacao_id: x.id, produto_id: p.id, nome: p.nome, tamanho: x.tamanho, cor: x.cor, preco: p.preco, preco_tab: p.preco, promo_qtd: p.promo_qtd || null, promo_preco: p.promo_preco, qtd: 1, estoque: x.estoque });
     salvarCarrinho();
     renderCarrinho();
     toast(`+1 ${p.nome} ${rotuloVar(x)}`);
   }
 
-  const totalCarrinho = () => S.carrinho.reduce((s, i) => s + i.preco * i.qtd, 0);
+  // Promoção "a cada N por R$ X" (igual à do banco): conta o mesmo produto somando as linhas; preço mudado à mão não entra.
+  function totaisLinhas(lista = S.carrinho) {
+    const livres = {};
+    lista.forEach((i) => { if (i.promo_qtd && i.promo_preco != null && i.preco === i.preco_tab) livres[i.produto_id] = (livres[i.produto_id] || 0) + i.qtd; });
+    Object.keys(livres).forEach((k) => { const it = lista.find((i) => i.produto_id === k); livres[k] = Math.floor(livres[k] / it.promo_qtd) * it.promo_qtd; });
+    return lista.map((i) => {
+      const bruto = i.preco * i.qtd;
+      if (!(i.promo_qtd && i.promo_preco != null && i.preco === i.preco_tab)) return { total: bruto, promo: 0 };
+      const pu = Math.min(i.qtd, livres[i.produto_id] || 0);
+      livres[i.produto_id] -= pu;
+      return pu ? { total: Math.round((pu * i.promo_preco / i.promo_qtd + (i.qtd - pu) * i.preco) * 100) / 100, promo: bruto - Math.round((pu * i.promo_preco / i.promo_qtd + (i.qtd - pu) * i.preco) * 100) / 100 } : { total: bruto, promo: 0 };
+    });
+  }
+  const totalCarrinho = () => Math.round(totaisLinhas().reduce((t, l) => t + l.total, 0) * 100) / 100;
+  const promoCarrinho = () => totaisLinhas().reduce((t, l) => t + l.promo, 0);
   const pecasCarrinho = () => S.carrinho.reduce((s, i) => s + i.qtd, 0);
 
   function carrinhoHTML() {
     if (!S.carrinho.length) return `<h2>Carrinho</h2><p class="muted small">Toque nos produtos para adicionar.</p>`;
     return `<h2>Carrinho <span class="badge">${plural(pecasCarrinho(), 'peça', 'peças')}</span><button class="link-btn acao" type="button" data-limpar>Limpar</button></h2>
-      <div>${S.carrinho.map((i, n) => `<div class="cart-item">
+      <div>${(() => { const L = totaisLinhas(); return S.carrinho.map((i, n) => `<div class="cart-item">
         <div style="min-width:0"><div style="font-weight:650" class="ellipsis">${esc(i.nome)}</div>
           <div class="small muted">${esc(rotuloVar(i))} · <button class="link-btn small" type="button" data-preco="${n}">${brl(i.preco)}</button></div></div>
         <div class="right"><div class="stepper"><button type="button" data-menos="${n}" aria-label="Menos">−</button><span>${i.qtd}</span><button type="button" data-mais="${n}" aria-label="Mais">+</button></div>
-          <div class="small num" style="margin-top:4px">${money(i.preco * i.qtd)}</div></div></div>`).join('')}</div>
+          <div class="small num" style="margin-top:4px">${money(L[n].total)}${L[n].promo > 0 ? ' <span class="badge info">promoção</span>' : ''}</div></div></div>`).join(''); })()}</div>
+      ${promoCarrinho() > 0 ? `<div class="total-linha"><span class="small muted">Promoção já descontada</span><span class="small up">−${brl(promoCarrinho())}</span></div>` : ''}
       <div class="total-linha grande"><span>Total</span><span>${money(totalCarrinho())}</span></div>
       <button class="btn prim bloco grande" type="button" data-pagar style="margin-top:12px">Ir para o pagamento</button>`;
   }
@@ -1491,7 +1513,7 @@
     $('#confirmar-venda', folha).addEventListener('click', async (e) => {
       const erro = $('#pag-erro', folha);
       if (!st.forma) { erro.textContent = 'Escolha a forma de pagamento.'; erro.classList.remove('hidden'); return; }
-      const itens = S.carrinho.map((i) => ({ variacao_id: i.variacao_id, quantidade: i.qtd, preco_unit: i.preco }));
+      const itens = S.carrinho.map((i) => ({ variacao_id: i.variacao_id, quantidade: i.qtd, preco_unit: i.preco }));   // o banco refaz a promoção; aqui o preço é o de tabela
       const carrinhoAntes = S.carrinho.slice();
       await ocupado(e.currentTarget, async () => {
         try {
@@ -1518,7 +1540,8 @@
   }
 
   function textoComprovante(numero, data, itens, t) {
-    const linhas = itens.map((i) => `${i.qtd}x ${i.nome} (${rotuloVar(i)}) — ${brl(i.preco * i.qtd)}`);
+    const linhasT = totaisLinhas(itens);
+    const linhas = itens.map((i, n) => `${i.qtd}x ${i.nome} (${rotuloVar(i)}) — ${brl(linhasT[n] ? linhasT[n].total : i.preco * i.qtd)}`);
     return [`*${S.loja.nome}*`, `Comprovante da venda nº ${numero} · ${fmtData(data)} ${fmtHora(data)}`, '', ...linhas, '',
       t.desconto ? `Subtotal: ${brl(t.sub)}\nDesconto: − ${brl(t.desconto)}` : null,
       `*Total: ${brl(t.sub - t.desconto)}*`, `Pagamento: ${t.forma}${t.forma === 'Crédito' && t.parcelas > 1 ? ` em ${t.parcelas}x` : ''}`, '', 'Obrigado pela compra!']
@@ -1603,8 +1626,7 @@
       <div class="card kpi destaque"><div class="rotulo">Faturamento</div><div class="valor">${money(fat)}</div><div class="det">${plural(ok.length, 'venda', 'vendas')}</div></div>
       <div class="card kpi"><div class="rotulo">Ticket médio</div><div class="valor">${money(ok.length ? fat / ok.length : 0)}</div></div>
       <div class="card kpi"><div class="rotulo">Peças</div><div class="valor">${pecas}</div><div class="det">${ok.length ? n1(pecas / ok.length) + ' por venda' : '–'}</div></div>
-      ${soVendedor() ? `<div class="card kpi destaque"><div class="rotulo">Sua comissão</div><div class="valor">${money(ok.reduce((t, x) => t + Number(x.comissao || 0), 0))}</div><div class="det">${faixas[periodo][2].toLowerCase()}</div></div>`
-        : `<div class="card kpi"><div class="rotulo">Canceladas</div><div class="valor">${canceladas}</div></div>`}</div>`;
+      ${soVendedor() ? '' : `<div class="card kpi"><div class="rotulo">Canceladas</div><div class="valor">${canceladas}</div></div>`}</div>`;
     if (!vendas.length) {
       html += vazioHTML(ic.receipt, 'Nenhuma venda nesse período', 'As vendas registradas no caixa aparecem aqui.', '#/vender', 'Fazer uma venda');
     } else {
@@ -1619,7 +1641,7 @@
             <div class="avatar ${x.status === 'cancelada' ? 'cinza' : ''}" style="font-size:12px">nº${x.numero}</div>
             <div class="grow" style="min-width:0"><div class="tit ellipsis">${x.clientes ? esc(x.clientes.nome) : '<span class="muted">Sem cliente cadastrado</span>'}</div>
               <div class="sub">${fmtHora(x.data)} · ${esc(x.canal || 'Loja física')} · ${esc(x.forma_pagamento)}${x.parcelas > 1 ? ` ${x.parcelas}x` : ''} · ${plural(x.pecas, 'peça', 'peças')}${x.vendedor_nome ? ' · ' + esc(x.vendedor_nome) : ''}</div></div>
-            <div class="right">${x.status === 'cancelada' ? '<span class="badge danger">Cancelada</span>' : `<b class="num">${money(x.total)}</b>`}${Number(x.desconto) > 0 && x.status !== 'cancelada' ? `<div class="tiny faint">−${brl(x.desconto)}</div>` : ''}${soVendedor() && Number(x.comissao) > 0 && x.status !== 'cancelada' ? `<div class="tiny up">comissão ${brl(x.comissao)}</div>` : ''}</div></button>`).join('');
+            <div class="right">${x.status === 'cancelada' ? '<span class="badge danger">Cancelada</span>' : `<b class="num">${money(x.total)}</b>`}${Number(x.desconto) > 0 && x.status !== 'cancelada' ? `<div class="tiny faint">−${brl(x.desconto)}</div>` : ''}</div></button>`).join('');
         html += '</div>';
       });
       html += '</div>';
@@ -1891,6 +1913,10 @@
           <div class="row wrap" style="gap:8px"><span class="small muted">Preço pelo custo:</span>${[2, 2.5, 3].map((x) => `<button class="chip" type="button" data-mk="${x}">${String(x).replace('.', ',')}x</button>`).join('')}</div>
           <p class="small" id="margem"></p>` : `<label class="campo"><span>Preço de venda</span><div class="prefix"><b>R$</b><input class="input" name="preco" inputmode="decimal" value="${p ? moneyInput(p.preco) : ''}" placeholder="0,00"></div></label>
           <p class="small muted">O custo da peça só o dono vê e muda.</p>`}
+          <div class="campo"><span>Promoção (opcional)</span><div class="row" style="gap:8px;align-items:center"><span class="small">A cada</span><input class="input" name="promo_qtd" inputmode="numeric" style="max-width:70px" value="${p && p.promo_qtd ? p.promo_qtd : ''}" placeholder="3"><span class="small">por R$</span><input class="input" name="promo_preco" inputmode="decimal" style="max-width:110px" value="${p && p.promo_qtd ? moneyInput(p.promo_preco) : ''}" placeholder="50,00"></div>
+            <span class="ajuda">Ex.: cartela R$ 20, a cada 3 por R$ 50. O caixa aplica sozinho. Deixe em branco se não tem.</span></div>
+          ${dono() ? `<label class="campo"><span>Sua comissão por unidade vendida</span><div class="prefix"><b>R$</b><input class="input" name="comissao_un" inputmode="decimal" value="${p && p.comissao_un ? moneyInput(p.comissao_un) : ''}" placeholder="0,00"></div>
+            <span class="ajuda">Só o dono vê. Na promoção, 1 unidade de cada grupo não rende comissão (ex.: 3 cartelas = comissão de 2). Sai do lucro do setor.</span></label>` : ''}
         </div>
         <div class="card form" id="card-grade">
           <div><h2 style="margin-bottom:4px" id="grade-tit">Tamanhos e cores</h2><p class="small muted" id="grade-sub"></p></div>
@@ -2071,7 +2097,10 @@
           const novoId = await run(sb.rpc('salvar_produto', {
             p_loja: S.loja.id,
             p_produto: Object.assign({ id: p ? p.id : null, nome, categoria: f.categoria.value.trim(), marca: f.marca.value.trim(), preco, tipo: ed.tipo, setor: ed.setor },
-              f.custo ? { custo: parseMoney(f.custo.value) } : {}),
+              f.custo ? { custo: parseMoney(f.custo.value) } : {},
+              { promo_qtd: (parseInt(f.promo_qtd.value, 10) >= 2 && parseMoney(f.promo_preco.value) > 0) ? parseInt(f.promo_qtd.value, 10) : null,
+                promo_preco: (parseInt(f.promo_qtd.value, 10) >= 2 && parseMoney(f.promo_preco.value) > 0) ? parseMoney(f.promo_preco.value) : null },
+              f.comissao_un ? { comissao_un: parseMoney(f.comissao_un.value) || 0 } : {}),
             p_variacoes: variacoes
           }));
           S.produtos = null;
