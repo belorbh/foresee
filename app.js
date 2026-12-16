@@ -612,20 +612,23 @@
 
   async function carregarProdutos(forcar) {
     if (S.produtos && !forcar) return S.produtos;
+    const campos = 'id, nome, categoria, marca, preco, ativo, created_at, variacoes(id, tamanho, cor, codigo, estoque, estoque_minimo, ativo)';
+    const buscar = (extra) => run(sb.from('produtos').select(campos + extra).eq('loja_id', S.loja.id).order('nome'));
     const [data, custos] = await Promise.all([
-      run(sb.from('produtos')
-        .select('id, nome, categoria, marca, preco, ativo, created_at, variacoes(id, tamanho, cor, codigo, estoque, estoque_minimo, ativo)')
-        .eq('loja_id', S.loja.id).order('nome')),
+      buscar(', tipo, setor').catch((e) => { if (/tipo|setor/.test((e && e.message) || '')) return buscar(''); throw e; }),   // banco antigo, sem a coluna tipo
       custosDoDono()
     ]);
     const custoDe = new Map((custos || []).map((c) => [c.produto_id, Number(c.custo) || 0]));
     (data || []).forEach((p) => {
       p.custo = dono() ? (custoDe.get(p.id) || 0) : null;   // gerente e vendedor não recebem o custo
       p.preco = Number(p.preco) || 0;
+      p.tipo = p.tipo || 'roupa';
+      p.servico = p.tipo === 'servico';
       p.variacoes = (p.variacoes || []).filter((v) => v.ativo).sort(ordemVar);
-      p.estoque = p.variacoes.reduce((s, v) => s + Math.max(0, v.estoque), 0);
-      p.baixo = p.variacoes.some((v) => v.estoque > 0 && v.estoque <= v.estoque_minimo);
-      p.zerado = p.variacoes.some((v) => v.estoque <= 0);
+      if (p.servico) p.variacoes.forEach((v) => { v.estoque = 9999; v.estoque_minimo = 0; });   // serviço não tem estoque
+      p.estoque = p.servico ? 0 : p.variacoes.reduce((s, v) => s + Math.max(0, v.estoque), 0);
+      p.baixo = !p.servico && p.variacoes.some((v) => v.estoque > 0 && v.estoque <= v.estoque_minimo);
+      p.zerado = !p.servico && p.variacoes.some((v) => v.estoque <= 0);
     });
     S.produtos = data || [];
     return S.produtos;
@@ -694,6 +697,33 @@
     S.clientes = (lista || []).map((c) => Object.assign(c, mapa[c.id] || { compras: 0, total: 0, ultima: null }));
     return S.clientes;
   }
+
+  // Tipos de produto (v1.11). Cada tipo diz como é a grade e em que setor o produto entra.
+  const MODELOS_CEL = ['iPhone 11', 'iPhone 12', 'iPhone 13', 'iPhone 14', 'iPhone 15', 'iPhone 16', 'iPhone 17'];
+  const TIPOS = {
+    roupa:     { nome: 'Roupa',     setor: 'Roupas',                  eixo1: 'Tamanhos', eixo2: 'Cores',            outro1: 'Outro tamanho (ex.: 50, G1)', ex2: 'Ex.: Preta', presets2: [], un: ['peça', 'peças'] },
+    capinha:   { nome: 'Capinha',   setor: 'Imax',   eixo1: 'Modelos de celular', eixo2: 'Cores / estampas', outro1: 'Outro modelo (ex.: iPhone 15 Pro, Galaxy A15)', ex2: 'Ex.: Preta, Transparente', presets1: MODELOS_CEL, presets2: ['Transparente', 'Preta'], un: ['unidade', 'unidades'] },
+    pelicula:  { nome: 'Película',  setor: 'Imax',   eixo1: 'Modelos de celular', eixo2: 'Tipos de película', outro1: 'Outro modelo (ex.: iPhone 15 Pro, Galaxy A15)', ex2: 'Ex.: Cerâmica', presets1: MODELOS_CEL, presets2: ['Vidro', '3D', 'Privacidade'], un: ['unidade', 'unidades'] },
+    adesivo:   { nome: 'Adesivo',   setor: 'Adesivos',   eixo1: null, eixo2: 'Estampas / temas', ex2: 'Ex.: Futebol', presets2: [], un: ['unidade', 'unidades'] },
+    celular:   { nome: 'Celular',   setor: 'Imax',                    eixo1: 'Modelos', eixo2: 'Cor / memória', outro1: 'Ex.: iPhone 13 Pro', ex2: 'Ex.: Preto 128 GB', presets1: MODELOS_CEL, presets2: [], un: ['aparelho', 'aparelhos'] },
+    acessorio: { nome: 'Outro acessório de celular', setor: 'Imax', eixo1: 'Modelos', eixo2: 'Cores', outro1: 'Outro modelo (ex.: USB-C, 20W)', ex2: 'Ex.: Branco', presets1: [], presets2: [], un: ['unidade', 'unidades'] },
+    servico:   { nome: 'Serviço',   setor: 'Imax',                eixo1: null, eixo2: null, un: ['serviço', 'serviços'] },
+    outro:     { nome: 'Outro',     setor: 'Roupas',                  eixo1: 'Variações', eixo2: 'Cores', outro1: 'Ex.: 100 ml', ex2: 'Ex.: Preta', presets1: [], presets2: [], un: ['unidade', 'unidades'] }
+  };
+  const tipoDe = (p) => TIPOS[(p && p.tipo) || 'roupa'] || TIPOS.roupa;
+  const unid = (p, n) => plural(n, ...tipoDe(p).un);
+  // Setor = negócio dentro da loja, cada um com seu dono (o lucro fica separado).
+  const SETORES = ['Roupas', 'Imax', 'Adesivos', 'Barbearia'];
+  // Quem leva quanto do lucro de cada setor (%).
+  const PARTES_SETOR = {
+    Roupas: [['Marcelo', 50], ['Júlio', 50]],
+    Imax: [['Marcelo', 100]],
+    Adesivos: [['Júlio', 100]],
+    Barbearia: [['Barbeiro', 50], ['Marcelo', 25], ['Júlio', 25]]
+  };
+  const DONO_SETOR = Object.fromEntries(Object.entries(PARTES_SETOR).map(([k, ps]) =>
+    [k, ps.length === 1 ? ps[0][0] : ps.map(([n, x]) => `${n} ${x}%`).join(', ')]));
+  const setorDe = (p) => (p && p.setor && SETORES.includes(p.setor)) ? p.setor : tipoDe(p).setor;
 
   const CATEGORIAS_PRODUTO = ['Camisetas', 'Camisas', 'Polos', 'Calças', 'Bermudas', 'Shorts', 'Jaquetas', 'Moletons', 'Vestidos', 'Saias', 'Blusas', 'Calçados', 'Bonés', 'Cintos', 'Meias', 'Cuecas', 'Acessórios', 'Perfumes', 'Outros'];
   const ORIGENS = ['Instagram', 'Viu a loja na rua', 'Indicação', 'WhatsApp', 'TikTok', 'Google', 'Cliente antigo', 'Outros'];
@@ -770,6 +800,28 @@
       <p class="tiny faint" style="margin-top:6px">${idaVolta ? 'A câmera vê quem entra e quem sai, então o Foresee divide as passagens por 2.' : 'A câmera conta só quem entra.'} Funcionário passando também conta.</p></div>`;
   }
 
+  // Vendas por setor (Roupas, Imax, Adesivos, Barbearia): quanto cada negócio vendeu e, para o dono, o lucro e a parte de cada sócio.
+  function cardSetores(hoje, mes) {
+    const soma = (ls, k) => ls.reduce((t, r) => t + Number(r[k] || 0), 0);
+    const vh = soma(hoje, 'vendido'), vm = soma(mes, 'vendido');
+    const comLucro = mes.some((r) => r.lucro !== null && r.lucro !== undefined);
+    const porNome = { Roupas: 'var(--s1)', Imax: 'var(--s2)', Adesivos: 'var(--s3)', Barbearia: 'var(--s4)' };
+    const linha = (r) => [r.setor, Number(r.vendido), money(r.vendido) + (comLucro && r.lucro !== null ? ` · lucro ${money(r.lucro)}` : '')];
+    let partes = '';
+    if (comLucro) {
+      const quem = {};
+      mes.forEach((r) => (PARTES_SETOR[r.setor] || []).forEach(([n, x]) => { quem[n] = (quem[n] || 0) + Number(r.lucro || 0) * x / 100; }));
+      const ls = Object.entries(quem).sort((a, b) => b[1] - a[1]);
+      if (ls.length) partes = `<div class="tiny faint" style="margin:12px 0 4px">Lucro do mês de cada um</div><div class="lista">${ls.map(([n, val]) => `<div class="item" style="cursor:default"><span class="grow">${esc(n)}</span><b class="num ${val < 0 ? 'down' : ''}">${money(val)}</b></div>`).join('')}</div>`;
+    }
+    return `<div class="card" style="margin-top:12px" id="card-setores"><h2>Por setor <span class="acao faint">${comLucro ? 'vendas e lucro' : 'vendas'}</span></h2>
+      <div class="tiny faint" style="margin-bottom:4px">Hoje</div>
+      ${hoje.length ? barrasH(hoje.map(linha), vh, porNome) : '<p class="small muted">Nenhuma venda hoje ainda.</p>'}
+      <div class="tiny faint" style="margin:12px 0 4px">Este mês</div>
+      ${mes.length ? barrasH(mes.map(linha), vm, porNome) : '<p class="small muted">Nenhuma venda no mês ainda.</p>'}
+      ${partes}</div>`;
+  }
+
   // Link da bio: visitas e cliques nos botões da página da bio da loja (hoje e nos últimos 7 dias).
   function cardBio(linhas, kHoje) {
     const soma = (f) => linhas.filter(f).reduce((t, r) => t + Number(r.qtd || 0), 0);
@@ -795,7 +847,9 @@
     v.innerHTML = `<div class="card hoje-hero"><div class="esqueleto" style="height:120px"></div></div>
       <div class="grid k4" style="margin-top:12px">${'<div class="card kpi"><div class="esqueleto" style="height:58px"></div></div>'.repeat(4)}</div>`;
     const ini = addDias(hoje, -13);
-    const [vendas, novos, listaHoje, ultimaPassagem, passagensHoje, modoAtual, bioLinhas] = await Promise.all([
+    const setorQ = (a, b) => gerente() ? run(sb.rpc('vendas_por_setor', { p_loja: S.loja.id, p_inicio: a.toISOString(), p_fim: b.toISOString() })).catch(() => null) : Promise.resolve(null);   // null = banco ainda sem setores
+    const iniMes = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+    const [vendas, novos, listaHoje, ultimaPassagem, passagensHoje, modoAtual, bioLinhas, setHoje, setMes] = await Promise.all([
       run(sb.from('vendas').select('id, data, total, pecas, cliente_id, forma_pagamento, parcelas, vendedor_nome, canal, status')
         .eq('loja_id', S.loja.id).eq('status', 'concluida').gte('data', ini.toISOString()).order('data')),
       run(sb.from('clientes').select('origem, created_at').eq('loja_id', S.loja.id).gte('created_at', hoje.toISOString())),
@@ -804,7 +858,9 @@
       gerente() ? run(sb.from('entradas_loja').select('momento').eq('loja_id', S.loja.id).gte('momento', addDias(hoje, -30).toISOString()).order('momento', { ascending: false }).limit(1)).catch(() => []) : Promise.resolve([]),
       gerente() ? run(sb.from('entradas_loja').select('momento').eq('loja_id', S.loja.id).gte('momento', hoje.toISOString()).lt('momento', addDias(hoje, 1).toISOString())).catch(() => []) : Promise.resolve([]),
       gerente() ? run(sb.from('lojas').select('contador_modo').eq('id', S.loja.id).maybeSingle()).catch(() => null) : Promise.resolve(null),
-      gerente() ? run(sb.from('bio_cliques').select('dia, origem, botao, qtd').eq('loja_id', S.loja.id).gte('dia', isoData(addDias(hoje, -6)))).catch(() => null) : Promise.resolve(null)   // null = banco ainda sem a contagem da bio
+      gerente() ? run(sb.from('bio_cliques').select('dia, origem, botao, qtd').eq('loja_id', S.loja.id).gte('dia', isoData(addDias(hoje, -6)))).catch(() => null) : Promise.resolve(null),   // null = banco ainda sem a contagem da bio
+      setorQ(hoje, addDias(hoje, 1)),
+      setorQ(iniMes, addDias(hoje, 1))
     ]);
     if (!vivo(token)) return;
     const porDia = {};
@@ -850,6 +906,7 @@
     </div>`;
     if (modoAtual && modoAtual.contador_modo) S.loja.contador_modo = modoAtual.contador_modo;
     if (ultimaPassagem.length) html += cardMovimentoPorta(passagensHoje, vHoje, hoje);
+    if (setHoje && setMes && (setMes.length > 1 || (setMes[0] && setMes[0].setor !== 'Roupas'))) { try { html += cardSetores(setHoje, setMes); } catch (e) { console.warn('setores', e); } }
     if (bioLinhas) { try { html += cardBio(bioLinhas, kHoje); } catch (e) { console.warn('bio', e); } }
     if (listaHoje.length) {
       html += `<div class="card" style="margin-top:12px;padding-bottom:4px"><h2>Vendas de hoje <span class="acao faint">toque para ver o detalhe</span></h2><div class="lista">${listaHoje.map((x) => `<button class="item" type="button" data-venda="${x.id}">
@@ -1167,11 +1224,12 @@
       lista.innerHTML = soVendedor() ? vazioHTML(ic.shirt, 'Nenhum produto cadastrado', 'Peça para o dono ou gerente cadastrar os produtos.', null, '') : vazioHTML(ic.shirt, 'Nenhum produto cadastrado', 'Cadastre os produtos para vender pelo Foresee.', '#/produto/novo', 'Cadastrar produto');
       return;
     }
-    const cats = [...new Set(produtos.map((p) => p.categoria).filter(Boolean))].sort();
+    const setoresV = SETORES.filter((st) => produtos.some((p) => setorDe(p) === st));
+    const cats = setoresV.length > 1 ? setoresV.map((st) => '§' + st) : [...new Set(produtos.map((p) => p.categoria).filter(Boolean))].sort();
     let cat = '';
     const catsEl = $('#cats-venda');
     if (cats.length > 1) {
-      catsEl.innerHTML = ['', ...cats].map((c) => `<button class="chip ${c === cat ? 'ativo' : ''}" type="button" data-cat="${esc(c)}">${c ? esc(c) : 'Todos'}</button>`).join('');
+      catsEl.innerHTML = ['', ...cats].map((c) => `<button class="chip ${c === cat ? 'ativo' : ''}" type="button" data-cat="${esc(c)}">${c ? esc(c.replace(/^§/, '')) : 'Todos'}</button>`).join('');
       catsEl.addEventListener('click', (e) => {
         const b = e.target.closest('[data-cat]');
         if (!b) return;
@@ -1183,13 +1241,13 @@
     const busca = $('#busca-venda');
     function desenhar() {
       const t = busca.value.trim().toLowerCase();
-      const filtrados = produtos.filter((p) => (!cat || p.categoria === cat) && (!t ||
+      const filtrados = produtos.filter((p) => (!cat || (cat[0] === '§' ? setorDe(p) === cat.slice(1) : p.categoria === cat)) && (!t ||
         p.nome.toLowerCase().includes(t) || (p.categoria || '').toLowerCase().includes(t) || (p.marca || '').toLowerCase().includes(t) ||
         p.variacoes.some((x) => (x.codigo || '').toLowerCase() === t)));
       lista.innerHTML = filtrados.length ? filtrados.map((p) => `<button class="produto-venda" type="button" data-prod="${p.id}">
-          <div class="avatar ${p.estoque ? '' : 'cinza'}">${esc(iniciais(p.nome))}</div>
+          <div class="avatar ${p.estoque || p.servico ? '' : 'cinza'}">${esc(iniciais(p.nome))}</div>
           <div class="grow" style="min-width:0"><div class="tit ellipsis" style="font-weight:650">${esc(p.nome)}</div>
-          <div class="small ${p.estoque ? 'muted' : 'down'}">${p.estoque ? plural(p.estoque, 'peça', 'peças') + ' em estoque' : 'Sem estoque'}${p.categoria ? ' · ' + esc(p.categoria) : ''}</div></div>
+          <div class="small ${p.estoque || p.servico ? 'muted' : 'down'}">${p.servico ? 'Serviço' : p.estoque ? unid(p, p.estoque) + ' em estoque' : 'Sem estoque'}${p.categoria ? ' · ' + esc(p.categoria) : ''}</div></div>
           <div class="preco">${money(p.preco)}</div></button>`).join('')
         : '<p class="muted" style="padding:20px 4px">Nenhum produto encontrado.</p>';
     }
@@ -1212,13 +1270,13 @@
   };
 
   function escolherVariacao(p) {
-    if (!p.variacoes.length) { toast('Esse produto não tem tamanhos cadastrados.', 'erro'); return; }
+    if (!p.variacoes.length) { toast('Esse produto não tem variações cadastradas.', 'erro'); return; }
     if (p.variacoes.length === 1) { adicionarAoCarrinho(p, p.variacoes[0]); return; }
     const porCor = {};
     p.variacoes.forEach((x) => { (porCor[x.cor || ''] = porCor[x.cor || ''] || []).push(x); });
     abrirFolha(`${cabFolha(esc(p.nome), money(p.preco))}
       ${Object.keys(porCor).map((cor) => `${cor ? `<h3 style="margin:6px 0 8px">${esc(cor)}</h3>` : ''}<div class="opcoes-var" style="margin-bottom:12px">
-        ${porCor[cor].map((x) => { const resta = x.estoque - noCarrinho(x.id); return `<button class="opcao-var ${resta <= 0 ? 'sem' : ''}" type="button" data-var="${x.id}" ${resta <= 0 ? 'aria-disabled="true"' : ''}><b>${esc(x.tamanho)}</b><span>${x.estoque <= 0 ? 'sem estoque' : resta <= 0 ? 'todas no carrinho' : plural(resta, 'peça', 'peças')}</span></button>`; }).join('')}
+        ${porCor[cor].map((x) => { const resta = x.estoque - noCarrinho(x.id); return `<button class="opcao-var ${resta <= 0 ? 'sem' : ''}" type="button" data-var="${x.id}" ${resta <= 0 ? 'aria-disabled="true"' : ''}><b>${esc(x.tamanho === 'Único' && x.cor ? x.cor : x.tamanho)}</b><span>${p.servico ? 'serviço' : x.estoque <= 0 ? 'sem estoque' : resta <= 0 ? 'todas no carrinho' : unid(p, resta)}</span></button>`; }).join('')}
       </div>`).join('')}`, {
       aoAbrir: (f, fechar) => {
         $$('[data-var]', f).forEach((b) => b.addEventListener('click', async () => {
@@ -1734,13 +1792,28 @@
       <div class="chips rolar" id="filtros-prod" style="margin:12px 0">
         ${[['todos', 'Todos'], ['baixo', 'Estoque baixo'], ['zerado', 'Zerados'], ['arquivados', 'Arquivados']].map(([k, t]) => `<button class="chip ${k === filtro ? 'ativo' : ''}" type="button" data-f="${k}">${t}</button>`).join('')}
       </div>
+      <div class="chips rolar hidden" id="setores-prod" style="margin:-4px 0 12px"></div>
       <div class="card" style="padding:4px 14px" id="lista-prod">${carregandoHTML()}</div>`;
     const produtos = await carregarProdutos(true);
     if (!vivo(token)) return;
+    let setor = '';
+    const setoresP = SETORES.filter((st) => produtos.some((p) => setorDe(p) === st));
+    if (setoresP.length > 1) {
+      const el = $('#setores-prod');
+      el.classList.remove('hidden');
+      el.innerHTML = ['', ...setoresP].map((st) => `<button class="chip ${st === setor ? 'ativo' : ''}" type="button" data-setor="${esc(st)}">${st ? esc(st) : 'Todos os setores'}</button>`).join('');
+      el.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-setor]');
+        if (!b) return;
+        setor = b.dataset.setor;
+        $$('[data-setor]', el).forEach((x) => x.classList.toggle('ativo', x === b));
+        desenhar();
+      });
+    }
     const ativos = produtos.filter((p) => p.ativo);
     const pecas = ativos.reduce((s, p) => s + p.estoque, 0);
     const valor = ativos.reduce((s, p) => s + p.estoque * p.preco, 0);
-    $('#prod-resumo').innerHTML = `${plural(ativos.length, 'produto', 'produtos')} · ${plural(pecas, 'peça', 'peças')} · ${money(valor)} em estoque`;
+    $('#prod-resumo').innerHTML = `${plural(ativos.length, 'produto', 'produtos')} · ${ativos.every((p) => p.tipo === 'roupa') ? plural(pecas, 'peça', 'peças') : plural(pecas, 'item', 'itens')} · ${money(valor)} em estoque`;
     const busca = $('#busca-prod');
     const lista = $('#lista-prod');
     function desenhar() {
@@ -1748,6 +1821,7 @@
       let ls = filtro === 'arquivados' ? produtos.filter((p) => !p.ativo) : ativos;
       if (filtro === 'baixo') ls = ls.filter((p) => p.baixo);
       if (filtro === 'zerado') ls = ls.filter((p) => p.zerado);
+      if (setor) ls = ls.filter((p) => setorDe(p) === setor);
       if (t) ls = ls.filter((p) => p.nome.toLowerCase().includes(t) || (p.categoria || '').toLowerCase().includes(t) || (p.marca || '').toLowerCase().includes(t) || p.variacoes.some((x) => (x.codigo || '').toLowerCase() === t));
       if (!produtos.length) {
         lista.style.padding = '0'; lista.style.border = '0';
@@ -1755,11 +1829,11 @@
         return;
       }
       lista.innerHTML = ls.length ? `<div class="lista">${ls.map((p) => `<a class="item" href="#/produto/${p.id}">
-          <div class="avatar ${p.estoque ? '' : 'cinza'}">${esc(iniciais(p.nome))}</div>
+          <div class="avatar ${p.estoque || p.servico ? '' : 'cinza'}">${esc(iniciais(p.nome))}</div>
           <div class="grow" style="min-width:0"><div class="tit ellipsis">${esc(p.nome)}</div>
-            <div class="sub">${p.categoria ? esc(p.categoria) + ' · ' : ''}${money(p.preco)}</div>
-            <div class="tamanhos">${p.variacoes.map((x) => `<span class="tam ${x.estoque <= 0 ? 'zero' : x.estoque <= x.estoque_minimo ? 'baixo' : ''}">${esc(rotuloVar(x))} ${x.estoque}</span>`).join('')}</div></div>
-          <div class="right"><b class="num">${p.estoque}</b><div class="tiny faint">peças</div></div></a>`).join('')}</div>`
+            <div class="sub">${p.tipo !== 'roupa' ? esc(tipoDe(p).nome) + ' · ' : ''}${p.categoria ? esc(p.categoria) + ' · ' : ''}${money(p.preco)}</div>
+            ${p.servico ? '' : `<div class="tamanhos">${p.variacoes.map((x) => `<span class="tam ${x.estoque <= 0 ? 'zero' : x.estoque <= x.estoque_minimo ? 'baixo' : ''}">${esc(rotuloVar(x).replace(/^Único · /, ''))} ${x.estoque}</span>`).join('')}</div>`}</div>
+          <div class="right">${p.servico ? '<span class="badge info">serviço</span>' : `<b class="num">${p.estoque}</b><div class="tiny faint">${tipoDe(p).un[1]}</div>`}</div></a>`).join('')}</div>`
         : `<p class="muted" style="padding:18px 4px">${filtro === 'baixo' ? 'Nenhum produto com estoque baixo.' : filtro === 'zerado' ? 'Nenhum tamanho zerado.' : filtro === 'arquivados' ? 'Nenhum produto arquivado.' : 'Nenhum produto encontrado.'}</p>`;
     }
     $('#filtros-prod').addEventListener('click', (e) => {
@@ -1790,6 +1864,8 @@
     const existentes = new Map();
     (p ? p.variacoes : []).forEach((x) => existentes.set(`${x.tamanho}|${x.cor}`, x));
     const ed = {
+      tipo: p ? p.tipo || 'roupa' : 'roupa',
+      setor: p ? setorDe(p) : 'Roupas',
       tamanhos: p ? [...new Set(p.variacoes.map((x) => x.tamanho))].sort((a, b) => rankTam(a) - rankTam(b)) : [],
       cores: p ? [...new Set(p.variacoes.map((x) => x.cor).filter(Boolean))] : [],
       iniciais: {}
@@ -1802,6 +1878,10 @@
       <div class="page-head"><div><h1>${novo ? 'Novo produto' : esc(p.nome)}</h1>${!novo && !p.ativo ? '<p class="sub"><span class="badge warn">Arquivado</span></p>' : ''}</div></div>
       <form class="stack" id="f-prod" novalidate>
         <div class="card form">
+          <div class="campo"><span>O que é</span><div class="chips" id="tipos">${Object.entries(TIPOS).map(([k, t]) => `<button class="chip" type="button" data-tipo="${k}">${esc(t.nome)}</button>`).join('')}</div>
+            <span class="ajuda" id="tipo-ajuda"></span></div>
+          <div class="campo"><span>Setor (de quem é o lucro)</span><div class="chips" id="setores">${SETORES.map((st) => `<button class="chip" type="button" data-set="${esc(st)}">${esc(st)}</button>`).join('')}</div>
+            <span class="ajuda" id="setor-ajuda"></span></div>
           <label class="campo"><span>Nome do produto</span><input class="input" name="nome" required value="${esc(p ? p.nome : '')}" placeholder="Ex.: Camiseta Oversized Algodão"></label>
           <div class="duo"><label class="campo"><span>Categoria</span><input class="input" name="categoria" list="lista-cats" value="${esc(p ? p.categoria || '' : '')}" placeholder="Ex.: Camisetas"></label>
             <label class="campo"><span>Marca / fornecedor</span><input class="input" name="marca" value="${esc(p ? p.marca || '' : '')}"></label></div>
@@ -1812,18 +1892,19 @@
           <p class="small" id="margem"></p>` : `<label class="campo"><span>Preço de venda</span><div class="prefix"><b>R$</b><input class="input" name="preco" inputmode="decimal" value="${p ? moneyInput(p.preco) : ''}" placeholder="0,00"></div></label>
           <p class="small muted">O custo da peça só o dono vê e muda.</p>`}
         </div>
-        <div class="card form">
-          <div><h2 style="margin-bottom:4px">Tamanhos e cores</h2><p class="small muted">Escolha os tamanhos, adicione as cores e diga quantas peças tem de cada.</p></div>
-          <div class="campo"><span>Tamanhos</span>
-            <div class="chips" id="tams">${[...TAM_LETRAS, ...TAM_NUMEROS, 'Único'].map((t) => `<button class="chip" type="button" data-tam="${t}">${t}</button>`).join('')}</div>
-            <div class="row" style="margin-top:8px"><input class="input" id="tam-outro" placeholder="Outro tamanho (ex.: 50, G1)" style="max-width:220px"><button class="btn peq" type="button" id="add-tam">Adicionar</button></div></div>
-          <div class="campo"><span>Cores</span>
+        <div class="card form" id="card-grade">
+          <div><h2 style="margin-bottom:4px" id="grade-tit">Tamanhos e cores</h2><p class="small muted" id="grade-sub"></p></div>
+          <div class="campo" id="bloco-tams"><span id="rot-tams">Tamanhos</span>
+            <div class="chips" id="tams"></div>
+            <div class="row" style="margin-top:8px"><input class="input" id="tam-outro" placeholder="Outro tamanho (ex.: 50, G1)" style="max-width:260px"><button class="btn peq" type="button" id="add-tam">Adicionar</button></div></div>
+          <div class="campo" id="bloco-cores"><span id="rot-cores">Cores</span>
+            <div class="chips" id="cores-sug"></div>
             <div class="chips" id="cores"></div>
-            <div class="row" style="margin-top:8px"><input class="input" id="cor-nova" placeholder="Ex.: Preta" style="max-width:220px"><button class="btn peq" type="button" id="add-cor">Adicionar cor</button></div>
-            <span class="ajuda">Sem cor? Deixe vazio.</span></div>
-          <div class="campo"><span>${novo ? 'Quantas peças você tem de cada' : 'Estoque de cada um'}</span><div class="grade-wrap" id="grade"></div>
+            <div class="row" style="margin-top:8px"><input class="input" id="cor-nova" placeholder="Ex.: Preta" style="max-width:220px"><button class="btn peq" type="button" id="add-cor">Adicionar</button></div>
+            <span class="ajuda">Não tem? Deixe vazio.</span></div>
+          <div class="campo"><span id="rot-qtd">${novo ? 'Quantas você tem de cada' : 'Estoque de cada um'}</span><div class="grade-wrap" id="grade"></div>
             ${novo ? '' : '<span class="ajuda">Toque no número para registrar chegada de mercadoria ou corrigir a contagem.</span>'}</div>
-          <label class="campo"><span>Avisar quando tiver até</span><div class="row"><input class="input" name="minimo" type="number" min="0" inputmode="numeric" value="${minimo}" style="max-width:90px"><span class="muted small">peça(s) de um tamanho</span></div></label>
+          <label class="campo"><span>Avisar quando tiver até</span><div class="row"><input class="input" name="minimo" type="number" min="0" inputmode="numeric" value="${minimo}" style="max-width:90px"><span class="muted small">de cada um</span></div></label>
         </div>
         <p class="erro-msg hidden" id="prod-erro"></p>
         <button class="btn prim bloco grande" type="submit">${novo ? 'Cadastrar produto' : 'Salvar alterações'}</button>
@@ -1853,13 +1934,32 @@
     }));
     mostrarMargem();
 
+    const presetsTam = () => ed.tipo === 'roupa' ? [...TAM_LETRAS, ...TAM_NUMEROS, 'Único'] : [...(tipoDe(ed).presets1 || []), 'Único'];
+    function desenharTipo() {
+      const t = tipoDe(ed);
+      $$('[data-tipo]', f).forEach((b) => b.classList.toggle('ativo', b.dataset.tipo === ed.tipo));
+      $('#tipo-ajuda').textContent = ed.tipo === 'servico' ? 'Serviço não tem estoque. Ex.: aplicação de película, corte de cabelo.' : '';
+      $$('[data-set]', f).forEach((b) => b.classList.toggle('ativo', b.dataset.set === ed.setor));
+      $('#setor-ajuda').textContent = DONO_SETOR[ed.setor] ? `Lucro de ${DONO_SETOR[ed.setor]}.` : '';
+      $('#card-grade').classList.toggle('hidden', ed.tipo === 'servico');
+      $('#bloco-tams').classList.toggle('hidden', !t.eixo1);
+      $('#bloco-cores').classList.toggle('hidden', !t.eixo2);
+      if (t.eixo1) { $('#rot-tams').textContent = t.eixo1; $('#tam-outro').placeholder = t.outro1; }
+      if (t.eixo2) { $('#rot-cores').textContent = t.eixo2; $('#cor-nova').placeholder = t.ex2; }
+      $('#grade-tit').textContent = [t.eixo1, t.eixo2].filter(Boolean).join(' e ') || 'Estoque';
+      $('#grade-sub').textContent = !t.eixo2 ? '' : ed.tipo === 'roupa' ? 'Escolha os tamanhos, adicione as cores e diga quantas peças tem de cada.'
+        : t.eixo1 ? `Escolha os ${t.eixo1.toLowerCase()}, os ${t.eixo2.toLowerCase()} e diga quantas tem de cada.` : `Adicione as ${t.eixo2.toLowerCase()} (se tiver) e diga quantas tem de cada.`;
+      if (!t.eixo1) ed.tamanhos = [];
+    }
     function desenharTams() {
-      const presets = [...TAM_LETRAS, ...TAM_NUMEROS, 'Único'];
+      const presets = presetsTam();
       const extras = ed.tamanhos.filter((t) => !presets.includes(t));
       $('#tams').innerHTML = [...presets, ...extras].map((t) => `<button class="chip ${ed.tamanhos.includes(t) || (t === 'Único' && !ed.tamanhos.length) ? 'ativo' : ''}" type="button" data-tam="${esc(t)}">${esc(t)}</button>`).join('');
     }
     function desenharCores() {
-      $('#cores').innerHTML = ed.cores.length ? ed.cores.map((c) => `<button class="chip ativo" type="button" data-cor="${esc(c)}">${esc(c)} <span class="x">✕</span></button>`).join('') : '<span class="small faint">Nenhuma cor (produto de uma cor só)</span>';
+      const sug = (tipoDe(ed).presets2 || []).filter((c) => !ed.cores.includes(c));
+      $('#cores-sug').innerHTML = sug.map((c) => `<button class="chip" type="button" data-sug="${esc(c)}">+ ${esc(c)}</button>`).join('');
+      $('#cores').innerHTML = ed.cores.length ? ed.cores.map((c) => `<button class="chip ativo" type="button" data-cor="${esc(c)}">${esc(c)} <span class="x">✕</span></button>`).join('') : '<span class="small faint">Nenhuma adicionada</span>';
     }
     function desenharGrade() {
       const tams = ed.tamanhos.length ? ed.tamanhos : ['Único'];
@@ -1872,7 +1972,27 @@
           return `<td><input class="input" type="number" min="0" inputmode="numeric" data-ini="${esc(k)}" value="${ed.iniciais[k] || ''}" placeholder="0"></td>`;
         }).join('')}</tr>`).join('')}</tbody></table>`;
     }
-    desenharTams(); desenharCores(); desenharGrade();
+    desenharTipo(); desenharTams(); desenharCores(); desenharGrade();
+    $('#tipos').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-tipo]');
+      if (!b || b.dataset.tipo === ed.tipo) return;
+      ed.tipo = b.dataset.tipo;
+      ed.setor = tipoDe(ed).setor;
+      if (novo) { ed.tamanhos = []; ed.cores = []; ed.iniciais = {}; }
+      desenharTipo(); desenharTams(); desenharCores(); desenharGrade();
+    });
+    $('#setores').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-set]');
+      if (!b) return;
+      ed.setor = b.dataset.set;
+      desenharTipo();
+    });
+    $('#cores-sug').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-sug]');
+      if (!b) return;
+      if (!ed.cores.includes(b.dataset.sug)) ed.cores.push(b.dataset.sug);
+      desenharCores(); desenharGrade();
+    });
 
     $('#tams').addEventListener('click', (e) => {
       const b = e.target.closest('[data-tam]');
@@ -1884,7 +2004,7 @@
       desenharTams(); desenharGrade();
     });
     const addTam = () => {
-      const t = normTam($('#tam-outro').value);
+      const t = ed.tipo === 'roupa' ? normTam($('#tam-outro').value) : normCor($('#tam-outro').value).replace(/^iphone/i, 'iPhone');
       if (!t) return;
       if (!ed.tamanhos.includes(t)) ed.tamanhos = [...ed.tamanhos, t].sort((a, b2) => rankTam(a) - rankTam(b2));
       $('#tam-outro').value = '';
@@ -1926,9 +2046,9 @@
       if (!nome) return falha('Dê um nome ao produto.');
       const preco = parseMoney(f.preco.value);
       if (!preco) return falha('Informe o preço de venda.');
-      const minimoV = Math.max(0, parseInt(f.minimo.value, 10) || 0);
-      const tams = ed.tamanhos.length ? ed.tamanhos : ['Único'];
-      const cores = ed.cores.length ? ed.cores : [''];
+      const minimoV = ed.tipo === 'servico' ? 0 : Math.max(0, parseInt(f.minimo.value, 10) || 0);
+      const tams = ed.tamanhos.length && ed.tipo !== 'servico' ? ed.tamanhos : ['Único'];
+      const cores = ed.cores.length && ed.tipo !== 'servico' ? ed.cores : [''];
       const variacoes = [];
       const chaves = new Set();
       cores.forEach((c) => tams.forEach((t) => {
@@ -1938,7 +2058,7 @@
         variacoes.push(ex ? { id: ex.id, tamanho: t, cor: c, codigo: ex.codigo, estoque_minimo: minimoV }
           : { tamanho: t, cor: c, estoque_inicial: ed.iniciais[k] || 0, estoque_minimo: minimoV });
       }));
-      const saindo = [...existentes.entries()].filter(([k, x]) => !chaves.has(k) && x.estoque > 0);
+      const saindo = ed.tipo === 'servico' ? [] : [...existentes.entries()].filter(([k, x]) => !chaves.has(k) && x.estoque > 0 && x.estoque < 9999);
       if (saindo.length) {
         const ok = await confirmar('Tirar tamanhos com peças?', {
           detalhe: `Você tirou da grade: ${saindo.map(([, x]) => `${esc(rotuloVar(x))} (${x.estoque})`).join(', ')}. Essas peças saem do estoque.`,
@@ -1950,7 +2070,7 @@
         try {
           const novoId = await run(sb.rpc('salvar_produto', {
             p_loja: S.loja.id,
-            p_produto: Object.assign({ id: p ? p.id : null, nome, categoria: f.categoria.value.trim(), marca: f.marca.value.trim(), preco },
+            p_produto: Object.assign({ id: p ? p.id : null, nome, categoria: f.categoria.value.trim(), marca: f.marca.value.trim(), preco, tipo: ed.tipo, setor: ed.setor },
               f.custo ? { custo: parseMoney(f.custo.value) } : {}),
             p_variacoes: variacoes
           }));
