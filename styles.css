@@ -1,3 +1,8 @@
+@font-face{font-family:"Montserrat";src:url(fonts/montserrat-latin-400-normal.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"Montserrat";src:url(fonts/montserrat-latin-500-normal.woff2) format("woff2");font-weight:500;font-display:swap}
+@font-face{font-family:"Montserrat";src:url(fonts/montserrat-latin-600-normal.woff2) format("woff2");font-weight:600;font-display:swap}
+@font-face{font-family:"Montserrat";src:url(fonts/montserrat-latin-700-normal.woff2) format("woff2");font-weight:700;font-display:swap}
+@font-face{font-family:"Montserrat";src:url(fonts/montserrat-latin-800-normal.woff2) format("woff2");font-weight:800;font-display:swap}
 /* Foresee · estilos */
 :root {
   --bg: #f4f6f8;
@@ -718,3 +723,43 @@ textarea.input{resize:vertical;font-weight:600;font-family:inherit}
 .dsp-x{flex:none;min-width:44px;padding:0 8px;color:var(--bad,#c0392b);font-weight:800;font-size:13px}
 .dsp-add{width:100%;margin:12px 0 6px}
 .dre-st.rp{background:var(--gold-soft);color:var(--gold-ink)}
+
+/* ===== Layout igual ao App Belor ===== */
+:root:root:root { --font: "Montserrat", system-ui, -apple-system, "Segoe UI", sans-serif; --radius: 18px; --radius-sm: 12px; --safe-b: env(safe-area-inset-bottom, 0px); }
+html, body { font-family: var(--font); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+body { min-height: 100vh; min-height: 100dvh; overscroll-behavior-y: none; }
+button, input, select, textarea { font-family: inherit; }
+h1 { font-size: 24px; font-weight: 800; letter-spacing: -.01em; }
+.page-head .sub { color: var(--muted); font-size: 13px; font-weight: 500; }
+.view { max-width: 560px; padding: 6px 16px calc(var(--safe-b) + 104px); }
+.card { border-radius: 18px; padding: 16px; margin-bottom: 12px; box-shadow: none; }
+.card h2 { font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); }
+.section-title { font-size: 12px; font-weight: 700; letter-spacing: .12em; color: var(--muted); margin: 22px 4px 10px; }
+.kpi { border-radius: 16px; }
+.kpi .rotulo { font-size: 11.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.kpi .valor { font-size: 24px; font-weight: 800; letter-spacing: -.02em; }
+.hoje-hero .valor { font-size: 44px; font-weight: 800; letter-spacing: -.025em; line-height: 1.05; }
+.hoje-hero { background: radial-gradient(120% 140% at 100% 0%, var(--gold-soft), transparent 55%), var(--surface); }
+.topbar { background: linear-gradient(var(--bg) 70%, transparent); backdrop-filter: none; -webkit-backdrop-filter: none; border-bottom: 0; padding: calc(env(safe-area-inset-top) + 10px) 16px 10px; }
+.icon-btn { width: 36px; height: 36px; border-radius: 12px; background: var(--surface-2); }
+.icon-btn svg { width: 18px; height: 18px; }
+.btn { border-radius: 14px; font-weight: 700; }
+.btn.prim { background: var(--gold); border-color: var(--gold); color: var(--on-gold); }
+.seg { background: var(--surface-2); border: 1px solid var(--line); border-radius: 13px; }
+.seg button { font-weight: 700; font-size: 12.5px; border-radius: 10px; }
+.seg button.ativo { background: var(--surface-3); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+
+/* barra de baixo: sempre grudada no fundo da tela (igual ao Belor) */
+.bottomnav {
+  position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 30; height: auto;
+  padding: 8px 10px calc(var(--safe-b) + 8px);
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: saturate(1.6) blur(18px); -webkit-backdrop-filter: saturate(1.6) blur(18px);
+  border-top: 1px solid var(--line);
+  transform: translate3d(0, 0, 0); -webkit-transform: translate3d(0, 0, 0);
+}
+.navbtn { gap: 4px; padding: 6px 0; border-radius: 12px; color: var(--muted); font-size: 10px; font-weight: 600; letter-spacing: .01em; }
+.navbtn svg { width: 23px; height: 23px; stroke-width: 1.9; }
+.navbtn.ativo { color: var(--gold-ink); }
+.navbtn.vender { color: var(--muted); }
+.navbtn.vender .bolha { width: 48px; height: 48px; margin-top: -22px; border-radius: 16px; background: var(--gold); color: var(--on-gold); box-shadow: 0 6px 18px rgba(214,178,94,.35); }
