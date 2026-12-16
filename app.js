@@ -65,7 +65,7 @@
     more: svg('<path d="M12 5v14M5 12h14"/>'),
     phone: svg('<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>')
   };
-  const LOGO = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 16c3.6-6.4 7.8-9.6 13-9.6S25.4 9.6 29 16c-3.6 6.4-7.8 9.6-13 9.6S6.6 22.4 3 16z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/><circle cx="16" cy="16" r="5.2" fill="currentColor"/><circle cx="17.9" cy="14.1" r="1.6" fill="var(--ink)"/></svg>';
+  const LOGO = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 24 2.6 10.5l7 5.8L16 6l6.4 10.3 7-5.8L28 24z" fill="currentColor"/><rect x="4" y="26" width="24" height="2.6" rx="1.3" fill="currentColor"/></svg>';
 
   // ------------------------------------------------------------------
   // Utilidades
