@@ -792,11 +792,5 @@ h1.page { font-size: 24px; font-weight: 800; letter-spacing: -.01em; margin: 6px
 .todo .tn { width: 24px; height: 24px; border-radius: 8px; display: grid; place-items: center; background: var(--gold); color: var(--on-gold); font-size: 12px; font-weight: 800; }
 .rd-ins { font-size: 12.5px; line-height: 1.45; padding: 9px 11px; border-radius: 12px; background: var(--info-soft); color: var(--text-2); } .rd-ins.ruim { background: var(--bad-soft); } .rd-ins b { color: var(--text); }
 
-/* tela de venda no computador: mesma coluna do celular (layout Belor) */
-@media (min-width: 900px) {
-  .caixa { grid-template-columns: minmax(0, 1fr) !important; }
-  .carrinho-lateral { display: none !important; }
-  .barra-carrinho { display: flex !important; }
-  .barra-carrinho.hidden { display: none !important; }
-}
-@media (min-width: 700px) { .lista-venda { grid-template-columns: minmax(0, 1fr) !important; } }
+/* tela de venda no computador: abre larga para caber o carrinho ao lado */
+@media (min-width: 900px) { .view:has(.caixa) { max-width: 1120px; } }
