@@ -795,6 +795,3 @@ h1.page { font-size: 24px; font-weight: 800; letter-spacing: -.01em; margin: 6px
 /* tela de venda no computador: abre larga para caber o carrinho ao lado */
 @media (min-width: 900px) { .view:has(.caixa) { max-width: 1120px; } }
 
-/* fontes maiores nas opções (chips) */
-.chip { font-size: 14px; padding: 9px 15px; font-family: inherit; }
-.chips { gap: 8px; }
