@@ -815,7 +815,8 @@
   // Vendas por setor (Roupas, Imax, Adesivos, Barbearia): quanto cada negócio vendeu e, para o dono, o lucro e a parte de cada sócio.
   function cardSetores(hoje, mes) {
     const soma = (ls, k) => ls.reduce((t, r) => t + Number(r[k] || 0), 0);
-    const vh = soma(hoje, 'vendido'), vm = soma(mes, 'vendido');
+    const vh = soma(hoje, 'vendido');
+    mes = hoje;   // esta tela mostra só o dia de hoje
     const comLucro = mes.some((r) => r.lucro !== null && r.lucro !== undefined);
     const porNome = { Roupas: 'var(--s1)', Imax: 'var(--s2)', Adesivos: 'var(--s3)', Barbearia: 'var(--s4)' };
     const liq = (r) => Number(r.lucro || 0) - Number(r.comissao || 0);   // lucro do setor depois da comissão do Marcelo
@@ -827,13 +828,10 @@
       const comTot = mes.reduce((t, r) => t + Number(r.comissao || 0), 0);
       if (comTot) quem['Marcelo'] = (quem['Marcelo'] || 0) + comTot;
       const ls = Object.entries(quem).sort((a, b) => b[1] - a[1]);
-      if (ls.length) partes = `<div class="tiny faint" style="margin:12px 0 4px">Lucro do mês de cada um${comTot ? ` (inclui ${money(comTot)} de comissão de adesivos)` : ''}</div><div class="lista">${ls.map(([n, val]) => `<div class="item" style="cursor:default"><span class="grow">${esc(n)}</span><b class="num ${val < 0 ? 'down' : ''}">${money(val)}</b></div>`).join('')}</div>`;
+      if (ls.length) partes = `<div class="tiny faint" style="margin:12px 0 4px">Lucro de hoje de cada um${comTot ? ` (inclui ${money(comTot)} de comissão de adesivos)` : ''}</div><div class="lista">${ls.map(([n, val]) => `<div class="item" style="cursor:default"><span class="grow">${esc(n)}</span><b class="num ${val < 0 ? 'down' : ''}">${money(val)}</b></div>`).join('')}</div>`;
     }
     return `<div class="card" style="margin-top:12px" id="card-setores"><h2>Por setor <span class="acao faint">${comLucro ? 'vendas e lucro' : 'vendas'}</span></h2>
-      <div class="tiny faint" style="margin-bottom:4px">Hoje</div>
       ${hoje.length ? barrasH(hoje.map(linha), vh, porNome) : '<p class="small muted">Nenhuma venda hoje ainda.</p>'}
-      <div class="tiny faint" style="margin:12px 0 4px">Este mês</div>
-      ${mes.length ? barrasH(mes.map(linha), vm, porNome) : '<p class="small muted">Nenhuma venda no mês ainda.</p>'}
       ${partes}</div>`;
   }
 
@@ -854,7 +852,7 @@
         <div class="item" style="cursor:default"><span class="grow">Cliques nos botões hoje</span><b class="num">${cliquesHoje}</b></div>
       </div>
       ${itens.length ? barrasH(itens, Math.max(visHoje, cliquesHoje, 1)) : ''}
-      <p class="small muted" style="margin-top:10px">Últimos 7 dias: ${plural(vis7, 'visita', 'visitas')} e ${plural(cliques7, 'clique', 'cliques')}${vis7 ? ` · Instagram ${ig} · TikTok ${tt}` : ''}</p></div>`;
+</div>`;
   }
 
   TELAS.hoje = async function (v, _, token) {
@@ -921,7 +919,7 @@
     </div>`;
     if (modoAtual && modoAtual.contador_modo) S.loja.contador_modo = modoAtual.contador_modo;
     if (ultimaPassagem.length) html += cardMovimentoPorta(passagensHoje, vHoje, hoje);
-    if (setHoje && setMes && (setMes.length > 1 || (setMes[0] && setMes[0].setor !== 'Roupas'))) { try { html += cardSetores(setHoje, setMes); } catch (e) { console.warn('setores', e); } }
+    if (setHoje && setMes && (setHoje.length > 1 || (setHoje[0] && setHoje[0].setor !== 'Roupas'))) { try { html += cardSetores(setHoje, setMes); } catch (e) { console.warn('setores', e); } }
     if (bioLinhas) { try { html += cardBio(bioLinhas, kHoje); } catch (e) { console.warn('bio', e); } }
     if (listaHoje.length) {
       html += `<div class="card" style="margin-top:12px;padding-bottom:4px"><h2>Vendas de hoje <span class="acao faint">toque para ver o detalhe</span></h2><div class="lista">${listaHoje.map((x) => `<button class="item" type="button" data-venda="${x.id}">
