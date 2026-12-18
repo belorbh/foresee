@@ -795,3 +795,8 @@ h1.page { font-size: 24px; font-weight: 800; letter-spacing: -.01em; margin: 6px
 /* tela de venda no computador: abre larga para caber o carrinho ao lado */
 @media (min-width: 900px) { .view:has(.caixa) { max-width: 1120px; } }
 
+
+/* números dos cards não podem ser cortados: 2 por linha na coluna do celular */
+.grid.k4 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+.kpi .valor { font-size: 22px; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+@media (max-width: 360px) { .kpi .valor { font-size: 19px; } }
