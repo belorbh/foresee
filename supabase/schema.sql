@@ -68,7 +68,7 @@ create table if not exists public.variacoes (
 alter table public.produtos add column if not exists tipo text not null default 'roupa';
 alter table public.produtos drop constraint if exists produtos_tipo_check;
 alter table public.produtos add constraint produtos_tipo_check
-  check (tipo in ('roupa', 'celular', 'capinha', 'pelicula', 'adesivo', 'acessorio', 'servico', 'outro'));
+  check (tipo in ('roupa', 'celular', 'capinha', 'pelicula', 'adesivo', 'cabo', 'fonte', 'acessorio', 'servico', 'outro'));
 -- Setor = negócio dentro da loja, cada um com seu dono (Roupas, Imax, Adesivos, Barbearia). Vazio = pelo tipo.
 alter table public.produtos add column if not exists setor text;
 -- Promoção "a cada N por R$ X" (ex.: cartela de adesivo, 3 por R$ 50) e comissão fixa por unidade (só o dono vê).
@@ -401,7 +401,7 @@ declare
   v_tipo    text := coalesce(nullif(trim(p_produto->>'tipo'), ''), 'roupa');
 begin
   if not eh_gerente(p_loja) then raise exception 'Só dono ou gerente cadastram produtos.'; end if;
-  if v_tipo not in ('roupa', 'celular', 'capinha', 'pelicula', 'adesivo', 'acessorio', 'servico', 'outro') then
+  if v_tipo not in ('roupa', 'celular', 'capinha', 'pelicula', 'adesivo', 'cabo', 'fonte', 'acessorio', 'servico', 'outro') then
     raise exception 'Tipo de produto inválido.';
   end if;
   if coalesce(trim(p_produto->>'nome'), '') = '' then raise exception 'Dê um nome ao produto.'; end if;
