@@ -131,6 +131,8 @@ create table if not exists public.venda_itens (
   foreign key (variacao_id, loja_id) references public.variacoes(id, loja_id) on delete set null (variacao_id)
 );
 alter table public.venda_itens add column if not exists comissao_item numeric(12,2) not null default 0;
+alter table public.venda_itens add column if not exists sem_estoque boolean not null default false;   -- vendido com o estoque congelado: não baixou, e cancelar não devolve
+alter table public.lojas add column if not exists congelar_estoque boolean not null default false;   -- modo lançamento: venda de Imax e Adesivos não mexe no estoque
 
 create table if not exists public.movimentos_estoque (
   id           uuid primary key default gen_random_uuid(),
@@ -530,6 +532,8 @@ declare
   v_venda     uuid;
   v_item      jsonb;
   v_var       record;
+  v_cong      boolean;
+  v_sem       boolean;
   v_qtd       integer;
   v_preco     numeric(12,2);
   v_subtotal  numeric(12,2) := 0;
@@ -551,6 +555,8 @@ begin
   if v_data < now() - interval '1 year' then raise exception 'A data da venda é muito antiga.'; end if;
   select nome into v_nome from membros where loja_id = p_loja and user_id = v_uid;
   if not found then raise exception 'Sem acesso a esta loja.'; end if;
+  select congelar_estoque into v_cong from lojas where id = p_loja;
+  v_cong := coalesce(v_cong, false) and eh_dono(p_loja);   -- o congelamento vale só para as vendas lançadas pelo dono; vendedor e gerente seguem normal
   if p_vendedor is null then
     -- quem está logado e tem cadastro de vendedor: a venda já sai no nome dele (com comissão)
     select id into p_vendedor from vendedores where loja_id = p_loja and user_id = v_uid and ativo;
@@ -591,13 +597,14 @@ begin
     v_qtd := (v_item->>'quantidade')::integer;
     if v_qtd is null or v_qtd <= 0 then raise exception 'Quantidade inválida.'; end if;
 
-    select va.id, va.produto_id, va.tamanho, va.cor, va.estoque, p.nome, p.preco, p.custo, p.tipo, p.promo_qtd, p.promo_preco, p.comissao_un
+    select va.id, va.produto_id, va.tamanho, va.cor, va.estoque, p.nome, p.preco, p.custo, p.tipo, p.setor, p.promo_qtd, p.promo_preco, p.comissao_un
       into v_var
       from variacoes va join produtos p on p.id = va.produto_id
       where va.id = nullif(v_item->>'variacao_id', '')::uuid and va.loja_id = p_loja
       for update of va;
     if not found then raise exception 'Peça não encontrada nesta loja.'; end if;
-    if v_var.tipo <> 'servico' and v_var.estoque < v_qtd then
+    v_sem := coalesce(v_cong, false) and setor_do_produto(v_var.tipo, v_var.setor) in ('Imax', 'Adesivos');
+    if v_var.tipo <> 'servico' and not v_sem and v_var.estoque < v_qtd then
       raise exception 'Só tem % peça(s) de % · % em estoque.', greatest(v_var.estoque, 0), v_var.nome,
         v_var.tamanho || case when v_var.cor <> '' then ' · ' || v_var.cor else '' end;
     end if;
@@ -618,12 +625,12 @@ begin
       end if;
     end if;
 
-    insert into venda_itens (loja_id, venda_id, produto_id, variacao_id, descricao, quantidade, preco_unit, custo_unit, total, comissao_item)
+    insert into venda_itens (loja_id, venda_id, produto_id, variacao_id, descricao, quantidade, preco_unit, custo_unit, total, comissao_item, sem_estoque)
       values (p_loja, v_venda, v_var.produto_id, v_var.id,
               v_var.nome || ' · ' || v_var.tamanho || case when v_var.cor <> '' then ' · ' || v_var.cor else '' end,
-              v_qtd, round(v_total_it / v_qtd, 2), v_var.custo, v_total_it, v_comis);
+              v_qtd, round(v_total_it / v_qtd, 2), v_var.custo, v_total_it, v_comis, v_sem);
 
-    if v_var.tipo <> 'servico' then   -- serviço (ex.: aplicação de película) não mexe no estoque
+    if v_var.tipo <> 'servico' and not v_sem then   -- serviço (ex.: aplicação de película) e venda com estoque congelado não mexem no estoque
       update variacoes set estoque = estoque - v_qtd where id = v_var.id returning estoque into v_saldo;
       insert into movimentos_estoque (loja_id, variacao_id, tipo, quantidade, saldo, venda_id, user_id)
         values (p_loja, v_var.id, 'venda', -v_qtd, v_saldo, v_venda, v_uid);
@@ -657,7 +664,7 @@ begin
   if v.status = 'cancelada' then raise exception 'Esta venda já foi cancelada.'; end if;
 
   for it in select i.* from venda_itens i left join produtos pr on pr.id = i.produto_id
-             where i.venda_id = p_venda and i.variacao_id is not null and coalesce(pr.tipo, 'roupa') <> 'servico' loop
+             where i.venda_id = p_venda and i.variacao_id is not null and not i.sem_estoque and coalesce(pr.tipo, 'roupa') <> 'servico' loop
     update variacoes set estoque = estoque + it.quantidade where id = it.variacao_id returning estoque into v_saldo;
     insert into movimentos_estoque (loja_id, variacao_id, tipo, quantidade, saldo, venda_id, motivo, user_id)
       values (v.loja_id, it.variacao_id, 'cancelamento', it.quantidade, v_saldo, p_venda,
@@ -1163,6 +1170,16 @@ begin
      group by 1
      order by 2 desc;
 end $$;
+
+-- ---------- Modo lançamento: congela o estoque de Imax e Adesivos (só o dono liga e desliga) ----------
+create or replace function public.definir_congelar_estoque(p_loja uuid, p_ligado boolean)
+returns boolean language plpgsql security definer set search_path = public as $$
+begin
+  if not eh_dono(p_loja) then raise exception 'Só o dono liga o modo lançamento.'; end if;
+  update lojas set congelar_estoque = coalesce(p_ligado, false) where id = p_loja;
+  return coalesce(p_ligado, false);
+end $$;
+
 
 -- ---------- Custos (só o dono) -----------------------------------------
 -- O custo das peças é escondido de gerente e vendedor nas consultas diretas (veja Permissões).

@@ -621,11 +621,13 @@
     if (S.produtos && !forcar) return S.produtos;
     const campos = 'id, nome, categoria, marca, preco, ativo, created_at, variacoes(id, tamanho, cor, codigo, estoque, estoque_minimo, ativo)';
     const buscar = (extra) => run(sb.from('produtos').select(campos + extra).eq('loja_id', S.loja.id).order('nome'));
-    const [data, custos] = await Promise.all([
+    const [data, custos, cong] = await Promise.all([
       buscar(', tipo, setor, promo_qtd, promo_preco').catch((e) => { if (/promo_/.test((e && e.message) || '')) return buscar(', tipo, setor'); throw e; })
         .catch((e) => { if (/tipo|setor/.test((e && e.message) || '')) return buscar(''); throw e; }),   // banco antigo, sem a coluna tipo
-      custosDoDono()
+      custosDoDono(),
+      run(sb.from('lojas').select('congelar_estoque').eq('id', S.loja.id).maybeSingle()).then((r) => !!(r && r.congelar_estoque)).catch(() => false)   // banco antigo: sem o modo lançamento
     ]);
+    S.congelado = cong;
     const custoDe = new Map((custos || []).map((c) => [c.produto_id, Number(c.custo) || 0]));
     const comDe = new Map((custos || []).map((c) => [c.produto_id, Number(c.comissao_un) || 0]));
     (data || []).forEach((p) => {
@@ -1218,7 +1220,10 @@
       </div><aside class="carrinho-lateral card" id="carrinho-lateral"></aside></div>
       <button class="barra-carrinho hidden" type="button" id="barra-carrinho"></button>`;
     renderCarrinho();
-    const produtos = (await carregarProdutos()).filter((p) => p.ativo);
+    // Modo lançamento: Imax e Adesivos vendem sem olhar nem baixar o estoque (o banco também não baixa)
+    const produtos = (await carregarProdutos()).filter((p) => p.ativo).map((p) => (S.congelado && dono() && !p.servico && ['Imax', 'Adesivos'].includes(setorDe(p)))
+      ? { ...p, estoque: 9999, congeladoVenda: true, variacoes: p.variacoes.map((x) => ({ ...x, estoque: 9999 })) } : p);
+    if (S.congelado && dono()) v.querySelector('.page-head').insertAdjacentHTML('afterend', '<div class="card" style="margin:0 0 12px;border-color:var(--gold)"><b>Modo lançamento ligado</b><div class="small muted">Só as vendas lançadas por você (dono) de Imax e Adesivos não mexem no estoque. Vendedores e roupas seguem normais.</div></div>');
     if (S.carrinho.length) {
       const est = {};
       produtos.forEach((p) => p.variacoes.forEach((x) => { est[x.id] = x.estoque; }));
@@ -1261,7 +1266,7 @@
       lista.innerHTML = filtrados.length ? filtrados.map((p) => `<button class="produto-venda" type="button" data-prod="${p.id}">
           <div class="avatar ${p.estoque || p.servico ? '' : 'cinza'}">${esc(iniciais(p.nome))}</div>
           <div class="grow" style="min-width:0"><div class="tit ellipsis" style="font-weight:650">${esc(p.nome)}</div>
-          <div class="small ${p.estoque || p.servico ? 'muted' : 'down'}">${p.servico ? 'Serviço' : p.estoque ? unid(p, p.estoque) + ' em estoque' : 'Sem estoque'}${p.categoria ? ' · ' + esc(p.categoria) : ''}</div></div>
+          <div class="small ${p.estoque || p.servico ? 'muted' : 'down'}">${p.servico ? 'Serviço' : p.congeladoVenda ? 'Lançamento · sem baixa de estoque' : p.estoque ? unid(p, p.estoque) + ' em estoque' : 'Sem estoque'}${p.categoria ? ' · ' + esc(p.categoria) : ''}</div></div>
           <div class="preco">${money(p.preco)}</div></button>`).join('')
         : '<p class="muted" style="padding:20px 4px">Nenhum produto encontrado.</p>';
     }
@@ -3037,6 +3042,22 @@
     if (!vivo(t) || soVendedor()) return;
     const atalhos = [['#/diario', ic.cal, 'Vendas por dia e setor'], ['#/vendas', ic.receipt, 'Vendas'], ['#/produtos', ic.shirt, 'Produtos e estoque'], ...(dono() ? [['#/despesas', ic.wallet, 'Despesas']] : []), ['#/mais', ic.dots, 'Mais opções']];
     v.insertAdjacentHTML('afterbegin', `<div class="card" style="padding:4px 14px"><div class="lista">${atalhos.map(([h, i, tx]) => `<a class="item" href="${h}"><div class="avatar cinza">${i.replace('<svg', '<svg style="width:20px;height:20px"')}</div><div class="grow"><div class="tit">${tx}</div></div>${ic.chevRight.replace('<svg', '<svg style="width:18px;height:18px;color:var(--ink-3)"')}</a>`).join('')}</div></div>`);
+    if (dono()) {
+      await carregarProdutos(true).catch(() => {});
+      const bloco = document.createElement('div'); bloco.className = 'card'; bloco.id = 'card-congelar';
+      const desenha = () => {
+        bloco.style.borderColor = S.congelado ? 'var(--gold)' : '';
+        bloco.innerHTML = `<h2>Modo lançamento <span class="acao ${S.congelado ? '' : 'faint'}">${S.congelado ? 'LIGADO' : 'desligado'}</span></h2>
+          <p class="small muted">${S.congelado ? 'As vendas de Imax (iPhone e acessórios) e Adesivos lançadas por você (dono) NÃO mexem no estoque e podem sair com estoque zerado. Vendedores e gerentes continuam normais, e roupas também.' : 'Ligue para lançar vendas antigas de Imax e Adesivos sem descontar do estoque.'}</p>
+          <button class="btn ${S.congelado ? '' : 'prim'}" type="button" id="congelar-btn" style="margin-top:10px">${S.congelado ? 'Desligar e voltar a descontar o estoque' : 'Ligar modo lançamento'}</button>`;
+        $('#congelar-btn', bloco).addEventListener('click', (e) => ocupado(e.currentTarget, async () => {
+          try { await run(sb.rpc('definir_congelar_estoque', { p_loja: S.loja.id, p_ligado: !S.congelado })); S.congelado = !S.congelado; await carregarProdutos(true); desenha(); toast(S.congelado ? 'Modo lançamento ligado.' : 'Modo lançamento desligado: o estoque volta a descontar.'); }
+          catch (err) { toast(msgErro(err), 'erro'); }
+        }));
+      };
+      desenha();
+      v.insertAdjacentElement('afterbegin', bloco);
+    }
   };
 
   TELAS.mais = function (v) {
