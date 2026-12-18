@@ -2986,9 +2986,9 @@
     $$('[data-setor]', v).forEach((b) => b.addEventListener('click', () => { est.setor = b.dataset.setor; TELAS.diario(v, '', ++rotaToken); }));
     let vds, itens, prods;
     try {
-      vds = await run(sb.from('vendas').select('id, data, subtotal, desconto, total, status').eq('loja_id', S.loja.id).eq('status', 'concluida').gte('data', m0.toISOString()).lt('data', m1.toISOString()).limit(2000));
+      vds = await run(sb.from('vendas').select('id, numero, data, subtotal, desconto, total, status, forma_pagamento').eq('loja_id', S.loja.id).eq('status', 'concluida').gte('data', m0.toISOString()).lt('data', m1.toISOString()).limit(2000));
       const ids = vds.map((x) => x.id); itens = [];
-      for (let i = 0; i < ids.length; i += 120) itens = itens.concat(await run(sb.from('venda_itens').select('venda_id, produto_id, quantidade, total').eq('loja_id', S.loja.id).in('venda_id', ids.slice(i, i + 120))));
+      for (let i = 0; i < ids.length; i += 120) itens = itens.concat(await run(sb.from('venda_itens').select('venda_id, produto_id, descricao, quantidade, total').eq('loja_id', S.loja.id).in('venda_id', ids.slice(i, i + 120))));
       prods = await carregarProdutos();
     } catch (e) { if (vivo(token)) $('#dia-c').innerHTML = erroHTML(e); return; }
     if (!vivo(token)) return;
@@ -3001,7 +3001,8 @@
       if (est.setor !== 'Todos' && st !== est.setor) return;
       const k = isoData(new Date(vd.data));
       const f = Number(vd.subtotal) > 0 ? (Number(vd.subtotal) - Number(vd.desconto || 0)) / Number(vd.subtotal) : 1;
-      const d = dias[k] || (dias[k] = { v: 0, pc: 0, vendas: new Set() });
+      const d = dias[k] || (dias[k] = { v: 0, pc: 0, vendas: new Set(), its: [] });
+      d.its.push({ vd, st, desc: it.descricao || 'Produto', q: Number(it.quantidade || 0), v: Number(it.total) * f });
       d.v += Number(it.total) * f; d.pc += Number(it.quantidade || 0); d.vendas.add(it.venda_id);
     });
     const lista = Object.entries(dias).sort((a, b) => (a[0] < b[0] ? 1 : -1));
@@ -3017,7 +3018,12 @@
       <p class="small muted" style="margin-top:4px">${plural(nVendas, 'venda', 'vendas')} · ${plural(pecas, 'peça', 'peças')} · ${plural(lista.length, 'dia com venda', 'dias com venda')}</p>
       <p class="small" style="margin-top:6px">Média de <b>${money(total / lista.length)}</b> por dia vendido. Melhor dia: <b>${fmtDataCurta(new Date(melhor[0] + 'T12:00:00'))}</b> com ${money(melhor[1].v)}.</p></div>
       <div class="card"><div class="card-h"><span class="card-t">Dia a dia</span></div>
-      ${lista.map(([k, d]) => { const dt = new Date(k + 'T12:00:00'); return `<div style="margin-bottom:12px"><div class="hb-top"><span>${cap(dsem[dt.getDay()])}, ${fmtDataCurta(dt)}</span><span><b>${money(d.v)}</b> <i>· ${plural(d.vendas.size, 'venda', 'vendas')}, ${plural(d.pc, 'peça', 'peças')}</i></span></div><div class="hb-track" style="height:10px"><div class="hb-fill" style="width:${Math.max(d.v / mx * 100, 2)}%;background:linear-gradient(90deg,var(--gold),var(--gold-strong))"></div></div></div>`; }).join('')}</div>`;
+      ${lista.map(([k, d]) => { const dt = new Date(k + 'T12:00:00');
+        const porV = new Map(); d.its.forEach((x) => { if (!porV.has(x.vd.id)) porV.set(x.vd.id, { vd: x.vd, its: [] }); porV.get(x.vd.id).its.push(x); });
+        const vendasDia = [...porV.values()].sort((a, b) => (a.vd.data < b.vd.data ? -1 : 1));
+        const FORMA = { dinheiro: 'Dinheiro', pix: 'Pix', credito: 'Crédito', debito: 'Débito', cartao: 'Cartão' };
+        return `<details class="dia-det"><summary><div class="hb-top"><span>${cap(dsem[dt.getDay()])}, ${fmtDataCurta(dt)}</span><span><b>${money(d.v)}</b> <i>· ${plural(d.vendas.size, 'venda', 'vendas')}, ${plural(d.pc, 'peça', 'peças')}</i></span></div><div class="hb-track" style="height:10px"><div class="hb-fill" style="width:${Math.max(d.v / mx * 100, 2)}%;background:linear-gradient(90deg,var(--gold),var(--gold-strong))"></div></div></summary>
+          <div class="dia-itens">${vendasDia.map(({ vd, its }) => `<div class="dia-venda"><div class="dia-vh"><span>${new Date(vd.data).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · venda nº ${vd.numero}</span><span>${esc(FORMA[vd.forma_pagamento] || vd.forma_pagamento || '')}</span></div>${its.map((x) => `<div class="dia-it"><span>${x.q}x ${esc(x.desc)}${est.setor === 'Todos' ? ` <i class="faint">· ${esc(x.st)}</i>` : ''}</span><b>${money(x.v)}</b></div>`).join('')}</div>`).join('')}</div></details>`; }).join('')}</div>`;
   };
 
   // atalhos para "Vendas por dia" na tela Mês e na tela Hoje

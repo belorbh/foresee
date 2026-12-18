@@ -803,3 +803,12 @@ h1.page { font-size: 24px; font-weight: 800; letter-spacing: -.01em; margin: 6px
 
 .chip-b { flex: none; font: inherit; font-size: 13px; font-weight: 700; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--text-2); cursor: pointer; }
 .chip-b.ativo { background: var(--gold); color: var(--on-gold); border-color: var(--gold); }
+
+details.dia-det { margin-bottom: 12px; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+details.dia-det > summary { list-style: none; cursor: pointer; } details.dia-det > summary::-webkit-details-marker { display: none; }
+details.dia-det > summary::after { content: "Ver o que vendeu ▾"; display: block; margin-top: 6px; font-size: 12px; font-weight: 700; color: var(--gold); }
+details.dia-det[open] > summary::after { content: "Fechar ▴"; }
+.dia-itens { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
+.dia-venda { background: var(--surface-2, #1b1b1a); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.dia-vh { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
+.dia-it { display: flex; justify-content: space-between; gap: 10px; font-size: 13.5px; padding: 3px 0; } .dia-it b { white-space: nowrap; }
