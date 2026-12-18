@@ -592,6 +592,7 @@
       const r = a.dataset.rota;
       const ativo = r === rota || (r === 'produtos' && rota === 'produto') || (r === 'clientes' && rota === 'cliente') ||
         (a.classList.contains('navbtn') && r === 'mais' && grupoMais.includes(rota)) ||
+        (r === 'inicio' && rota === 'diario') ||
         (r === 'ajustes' && ['vendas', 'venda', 'produtos', 'produto', 'despesas', 'mais'].includes(rota));
       a.classList.toggle('ativo', ativo);
     });
@@ -2971,12 +2972,64 @@
       <div class="card"><div class="card-h"><span class="card-t">O que fazer hoje</span></div>${fazer.map((t, i) => `<div class="todo"><div class="tn">${i + 1}</div><div>${t}</div></div>`).join('')}</div>`;
   };
 
+
+  // ---------- Vendas dia a dia, por setor ----------
+  TELAS.diario = async function (v, arg, token) {
+    const est = S.diario || (S.diario = { mes: inicioMes().getTime(), setor: 'Todos' });
+    const hojeD = inicioDia(), m0 = new Date(est.mes), m1 = inicioMes(m0, 1);
+    const meses = [0, 1, 2, 3, 4, 5].map((i) => inicioMes(hojeD, -i));
+    v.innerHTML = `<h1 class="page">Vendas por dia</h1><p class="page-sub">Quanto vendeu em cada dia, por setor</p>
+      <div class="seg-scroll" style="display:flex;gap:8px;overflow-x:auto;margin-bottom:10px">${meses.map((m) => `<button type="button" class="chip-b ${m.getTime() === est.mes ? 'ativo' : ''}" data-mes="${m.getTime()}">${cap(MESES[m.getMonth()].slice(0, 3))}/${String(m.getFullYear()).slice(2)}</button>`).join('')}</div>
+      <div class="seg-scroll" style="display:flex;gap:8px;overflow-x:auto;margin-bottom:14px">${['Todos', ...SETORES].map((x) => `<button type="button" class="chip-b ${x === est.setor ? 'ativo' : ''}" data-setor="${x}">${x === 'Roupas' ? 'Roupas' : x}</button>`).join('')}</div>
+      <div id="dia-c">${carregandoHTML()}</div>`;
+    $$('[data-mes]', v).forEach((b) => b.addEventListener('click', () => { est.mes = +b.dataset.mes; TELAS.diario(v, '', ++rotaToken); }));
+    $$('[data-setor]', v).forEach((b) => b.addEventListener('click', () => { est.setor = b.dataset.setor; TELAS.diario(v, '', ++rotaToken); }));
+    let vds, itens, prods;
+    try {
+      vds = await run(sb.from('vendas').select('id, data, subtotal, desconto, total, status').eq('loja_id', S.loja.id).eq('status', 'concluida').gte('data', m0.toISOString()).lt('data', m1.toISOString()).limit(2000));
+      const ids = vds.map((x) => x.id); itens = [];
+      for (let i = 0; i < ids.length; i += 120) itens = itens.concat(await run(sb.from('venda_itens').select('venda_id, produto_id, quantidade, total').eq('loja_id', S.loja.id).in('venda_id', ids.slice(i, i + 120))));
+      prods = await carregarProdutos();
+    } catch (e) { if (vivo(token)) $('#dia-c').innerHTML = erroHTML(e); return; }
+    if (!vivo(token)) return;
+    const pMap = new Map((prods || []).map((p) => [p.id, p]));
+    const vMap = new Map(vds.map((x) => [x.id, x]));
+    const dias = {};
+    itens.forEach((it) => {
+      const vd = vMap.get(it.venda_id); if (!vd) return;
+      const st = it.produto_id && pMap.get(it.produto_id) ? setorDe(pMap.get(it.produto_id)) : 'Roupas';
+      if (est.setor !== 'Todos' && st !== est.setor) return;
+      const k = isoData(new Date(vd.data));
+      const f = Number(vd.subtotal) > 0 ? (Number(vd.subtotal) - Number(vd.desconto || 0)) / Number(vd.subtotal) : 1;
+      const d = dias[k] || (dias[k] = { v: 0, pc: 0, vendas: new Set() });
+      d.v += Number(it.total) * f; d.pc += Number(it.quantidade || 0); d.vendas.add(it.venda_id);
+    });
+    const lista = Object.entries(dias).sort((a, b) => (a[0] < b[0] ? 1 : -1));
+    const total = lista.reduce((t, [, d]) => t + d.v, 0), pecas = lista.reduce((t, [, d]) => t + d.pc, 0);
+    const nVendas = new Set(lista.flatMap(([, d]) => [...d.vendas])).size;
+    const mx = Math.max(...lista.map(([, d]) => d.v), 1);
+    const melhor = lista.reduce((m, x) => (!m || x[1].v > m[1].v ? x : m), null);
+    const dsem = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+    const c = $('#dia-c');
+    if (!lista.length) { c.innerHTML = `<div class="card"><p class="small muted">Nenhuma venda ${est.setor === 'Todos' ? '' : 'de ' + est.setor + ' '}em ${MESES[m0.getMonth()]}.</p></div>`; return; }
+    c.innerHTML = `<div class="card"><div class="card-h"><span class="card-t">${est.setor === 'Todos' ? 'Todos os setores' : est.setor} · ${cap(MESES[m0.getMonth()])}</span></div>
+      <div class="m-v" style="font-size:28px;font-weight:800">${money(total)}</div>
+      <p class="small muted" style="margin-top:4px">${plural(nVendas, 'venda', 'vendas')} · ${plural(pecas, 'peça', 'peças')} · ${plural(lista.length, 'dia com venda', 'dias com venda')}</p>
+      <p class="small" style="margin-top:6px">Média de <b>${money(total / lista.length)}</b> por dia vendido. Melhor dia: <b>${fmtDataCurta(new Date(melhor[0] + 'T12:00:00'))}</b> com ${money(melhor[1].v)}.</p></div>
+      <div class="card"><div class="card-h"><span class="card-t">Dia a dia</span></div>
+      ${lista.map(([k, d]) => { const dt = new Date(k + 'T12:00:00'); return `<div style="margin-bottom:12px"><div class="hb-top"><span>${cap(dsem[dt.getDay()])}, ${fmtDataCurta(dt)}</span><span><b>${money(d.v)}</b> <i>· ${plural(d.vendas.size, 'venda', 'vendas')}, ${plural(d.pc, 'peça', 'peças')}</i></span></div><div class="hb-track" style="height:10px"><div class="hb-fill" style="width:${Math.max(d.v / mx * 100, 2)}%;background:linear-gradient(90deg,var(--gold),var(--gold-strong))"></div></div></div>`; }).join('')}</div>`;
+  };
+
+  // atalhos para "Vendas por dia" na tela Mês e na tela Hoje
+  const linkDiario = `<a class="card" href="#/diario" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;text-decoration:none;color:inherit"><span><b>Vendas por dia e por setor</b><br><span class="small muted">Veja quanto cada setor vendeu em cada dia</span></span>${ic.chevRight.replace('<svg', '<svg style="width:18px;height:18px"')}</a>`;
+  ['inicio', 'hoje'].forEach((nome) => { const orig = TELAS[nome]; TELAS[nome] = async function (v, a, t) { await orig(v, a, t); if (vivo(t) && !soVendedor()) v.insertAdjacentHTML('beforeend', linkDiario); }; });
+
   // Ajustes ganha atalhos para o que saiu da barra de baixo
   const ajustesOriginal = TELAS.ajustes;
   TELAS.ajustes = async function (v, a, t) {
     await ajustesOriginal(v, a, t);
     if (!vivo(t) || soVendedor()) return;
-    const atalhos = [['#/vendas', ic.receipt, 'Vendas'], ['#/produtos', ic.shirt, 'Produtos e estoque'], ...(dono() ? [['#/despesas', ic.wallet, 'Despesas']] : []), ['#/mais', ic.dots, 'Mais opções']];
+    const atalhos = [['#/diario', ic.cal, 'Vendas por dia e setor'], ['#/vendas', ic.receipt, 'Vendas'], ['#/produtos', ic.shirt, 'Produtos e estoque'], ...(dono() ? [['#/despesas', ic.wallet, 'Despesas']] : []), ['#/mais', ic.dots, 'Mais opções']];
     v.insertAdjacentHTML('afterbegin', `<div class="card" style="padding:4px 14px"><div class="lista">${atalhos.map(([h, i, tx]) => `<a class="item" href="${h}"><div class="avatar cinza">${i.replace('<svg', '<svg style="width:20px;height:20px"')}</div><div class="grow"><div class="tit">${tx}</div></div>${ic.chevRight.replace('<svg', '<svg style="width:18px;height:18px;color:var(--ink-3)"')}</a>`).join('')}</div></div>`);
   };
 
