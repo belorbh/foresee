@@ -1223,10 +1223,11 @@
     // Modo lançamento: Imax e Adesivos vendem sem olhar nem baixar o estoque (o banco também não baixa)
     const produtos = (await carregarProdutos()).filter((p) => p.ativo).map((p) => (S.congelado && dono() && !p.servico && ['Imax', 'Adesivos'].includes(setorDe(p)))
       ? { ...p, estoque: 9999, congeladoVenda: true, variacoes: p.variacoes.map((x) => ({ ...x, estoque: 9999 })) } : p);
+    if (S.editando) { v.querySelector('.page-head').insertAdjacentHTML('afterend', `<div class="card" style="margin:0 0 12px;border-color:var(--gold)"><b>Corrigindo a venda nº ${S.editando.numero}</b><div class="small muted">Mude as peças, quantidades ou o preço e finalize: a venda antiga é trocada pela nova.</div><button class="link-btn acao" type="button" id="sair-edicao">Desistir da correção</button></div>`); const se = v.querySelector('#sair-edicao'); if (se) se.addEventListener('click', () => { S.editando = null; S.carrinho = []; salvarCarrinho(); rotear(); }); }
     if (S.congelado && dono()) v.querySelector('.page-head').insertAdjacentHTML('afterend', '<div class="card" style="margin:0 0 12px;border-color:var(--gold)"><b>Modo lançamento ligado</b><div class="small muted">Só as vendas lançadas por você (dono) de Imax e Adesivos não mexem no estoque. Vendedores e roupas seguem normais.</div></div>');
     if (S.carrinho.length) {
       const est = {};
-      produtos.forEach((p) => p.variacoes.forEach((x) => { est[x.id] = x.estoque; }));
+      produtos.forEach((p) => p.variacoes.forEach((x) => { est[x.id] = x.estoque + (S.editando && !(S.congelado && dono() && ['Imax', 'Adesivos'].includes(setorDe(p))) ? (S.editando.qtds[x.id] || 0) : 0); }));
       let mudou = false;
       S.carrinho = S.carrinho.filter((i) => {
         if (!(i.variacao_id in est)) { mudou = true; return false; }
@@ -1365,7 +1366,7 @@
         S.carrinho.forEach((i) => { i.sempromo = cancelar; });
       } else if (b.hasAttribute('data-limpar')) {
         if (!(await confirmar('Limpar o carrinho?', { ok: 'Limpar', perigo: true }))) return;
-        S.carrinho = [];
+        S.carrinho = []; S.editando = null;
       } else if (b.dataset.mais !== undefined) {
         const it = S.carrinho[+b.dataset.mais];
         if (it.qtd >= it.estoque) { toast(`Só tem ${plural(Math.max(it.estoque, 0), 'peça', 'peças')} de ${it.nome} ${rotuloVar(it)} em estoque.`, 'erro'); return; }
@@ -1437,6 +1438,7 @@
     if (folhaCarrinho) { folhaCarrinho.fechar(); folhaCarrinho = null; }
     const hojeIso = isoData(new Date());
     const st = { descModo: 'R$', descValor: 0, cliente: null, forma: '', parcelas: 1, recebido: 0, obs: '', canal: LS.get('canal.' + S.loja.id, 'Loja física'), data: hojeIso, vendedor: null };
+    if (S.editando) { const e = S.editando; Object.assign(st, { data: e.data, forma: e.forma || '', canal: e.canal || st.canal, cliente: e.cliente, vendedor: e.vendedor, parcelas: e.parcelas || 1, descModo: 'R$', descValor: e.desconto, obs: e.obs }); }
     const sub = totalCarrinho();
     const desconto = () => Math.min(sub, Math.max(0, st.descModo === '%' ? Math.round(sub * st.descValor) / 100 : st.descValor));
     const total = () => Math.max(0, sub - desconto());
@@ -1533,6 +1535,7 @@
       const carrinhoAntes = S.carrinho.slice();
       await ocupado(e.currentTarget, async () => {
         try {
+          if (S.editando) { await run(sb.rpc('cancelar_venda', { p_venda: S.editando.id, p_motivo: `Corrigida (substituída por nova venda)` })); S.editando = null; }
           const r = await run(sb.rpc('registrar_venda', {
             p_loja: S.loja.id, p_itens: itens, p_forma: st.forma, p_desconto: desconto(),
             p_parcelas: st.forma === 'Crédito' ? st.parcelas : 1, p_cliente: st.cliente ? st.cliente.id : null,
@@ -1766,6 +1769,7 @@
         ${venda.cliente_id && gerente() ? `<a class="btn bloco" href="#/cliente/${venda.cliente_id}" id="ver-cli">${ic.users}Ver cliente</a>` : ''}
         ${gerente() && venda.status === 'concluida' ? `<button class="btn bloco" type="button" id="editar-venda">${ic.edit || ic.dots}Editar venda</button>` : ''}
         ${dono() && venda.status === 'concluida' ? `<button class="btn bloco" type="button" id="trocar-vend">${ic.users}${venda.vendedor_cad_id ? `Vendedor: ${esc(venda.vendedor_nome)} · comissão ${brl(venda.comissao)} (trocar)` : 'Definir vendedor (comissão)'}</button>` : ''}
+        ${dono() && venda.status === 'concluida' ? `<button class="btn bloco" type="button" id="corrigir-itens">${ic.edit || ic.dots}Corrigir peças, quantidade ou preço</button>` : ''}
         ${dono() && venda.status === 'concluida' ? `<button class="btn perigo bloco" type="button" id="cancelar-venda">${ic.x}Cancelar venda</button>` : ''}
       </div>`;
     const verCli = $('#ver-cli', box);
@@ -1793,6 +1797,26 @@
           }));
         }
       });
+    });
+    const cor = $('#corrigir-itens', box);
+    if (cor) cor.addEventListener('click', async () => {
+      try {
+        const its = await run(sb.from('venda_itens').select('variacao_id, produto_id, descricao, quantidade, preco_unit').eq('venda_id', venda.id));
+        const prods = await carregarProdutos();
+        const novo = [];
+        for (const i of its) {
+          const p = prods.find((x) => x.id === i.produto_id);
+          const x = p && (p.variacoes || []).find((y) => y.id === i.variacao_id);
+          if (!p || !x) throw new Error('Um produto desta venda não existe mais. Cancele e lance de novo.');
+          novo.push({ variacao_id: x.id, produto_id: p.id, nome: p.nome, tamanho: x.tamanho, cor: x.cor, preco: Number(i.preco_unit), preco_tab: p.preco, promo_qtd: p.promo_qtd || null, promo_preco: p.promo_preco, qtd: i.quantidade, estoque: x.estoque + i.quantidade, sempromo: false });
+        }
+        if (!(await confirmar(`Corrigir a venda nº ${venda.numero}? As peças vão pro carrinho; ao finalizar, a venda antiga é trocada pela nova (mesma data).`, { ok: 'Corrigir' }))) return;
+        S.carrinho = novo;
+        S.editando = { desconto: Number(venda.desconto) || 0, obs: venda.observacao || '', qtds: Object.fromEntries(its.map((i) => [i.variacao_id, i.quantidade])), id: venda.id, numero: venda.numero, data: isoData(new Date(venda.data)), forma: venda.forma_pagamento, canal: venda.canal, cliente: venda.cliente_id ? { id: venda.cliente_id, nome: venda.clientes ? venda.clientes.nome : 'Cliente' } : null, vendedor: venda.vendedor_cad_id || null, parcelas: venda.parcelas || 1 };
+        salvarCarrinho();
+        fechar();
+        location.hash = '#/vender';
+      } catch (e) { toast(msgErro(e), 'erro'); }
     });
     const canc = $('#cancelar-venda', box);
     if (canc) canc.addEventListener('click', async () => {
@@ -2995,7 +3019,7 @@
     $$('[data-setor]', v).forEach((b) => b.addEventListener('click', () => { est.setor = b.dataset.setor; TELAS.diario(v, '', ++rotaToken); }));
     let vds, itens, prods;
     try {
-      vds = await run(sb.from('vendas').select('id, numero, data, subtotal, desconto, total, status, forma_pagamento').eq('loja_id', S.loja.id).eq('status', 'concluida').gte('data', m0.toISOString()).lt('data', m1.toISOString()).limit(2000));
+      vds = await run(sb.from('vendas').select('id, numero, data, canal, subtotal, desconto, total, status, forma_pagamento, parcelas, vendedor_nome, vendedor_cad_id, comissao, observacao, cliente_id, clientes(nome, telefone)').eq('loja_id', S.loja.id).eq('status', 'concluida').gte('data', m0.toISOString()).lt('data', m1.toISOString()).limit(2000));
       const ids = vds.map((x) => x.id); itens = [];
       for (let i = 0; i < ids.length; i += 120) itens = itens.concat(await run(sb.from('venda_itens').select('venda_id, produto_id, descricao, quantidade, total').eq('loja_id', S.loja.id).in('venda_id', ids.slice(i, i + 120))));
       prods = await carregarProdutos();
@@ -3032,7 +3056,8 @@
         const vendasDia = [...porV.values()].sort((a, b) => (a.vd.data < b.vd.data ? -1 : 1));
         const FORMA = { dinheiro: 'Dinheiro', pix: 'Pix', credito: 'Crédito', debito: 'Débito', cartao: 'Cartão' };
         return `<details class="dia-det"><summary><div class="hb-top"><span>${cap(dsem[dt.getDay()])}, ${fmtDataCurta(dt)}</span><span><b>${money(d.v)}</b> <i>· ${plural(d.vendas.size, 'venda', 'vendas')}, ${plural(d.pc, 'peça', 'peças')}</i></span></div><div class="hb-track" style="height:10px"><div class="hb-fill" style="width:${Math.max(d.v / mx * 100, 2)}%;background:linear-gradient(90deg,var(--gold),var(--gold-strong))"></div></div></summary>
-          <div class="dia-itens">${vendasDia.map(({ vd, its }) => `<div class="dia-venda"><div class="dia-vh"><span>${new Date(vd.data).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · venda nº ${vd.numero}</span><span>${esc(FORMA[vd.forma_pagamento] || vd.forma_pagamento || '')}</span></div>${its.map((x) => `<div class="dia-it"><span>${x.q}x ${esc(x.desc)}${est.setor === 'Todos' ? ` <i class="faint">· ${esc(x.st)}</i>` : ''}</span><b>${money(x.v)}</b></div>`).join('')}</div>`).join('')}</div></details>`; }).join('')}</div>`;
+          <div class="dia-itens">${vendasDia.map(({ vd, its }) => `<div class="dia-venda" data-vd="${vd.id}" style="cursor:pointer"><div class="dia-vh"><span>${new Date(vd.data).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · venda nº ${vd.numero}</span><span>${esc(FORMA[vd.forma_pagamento] || vd.forma_pagamento || '')}</span></div>${its.map((x) => `<div class="dia-it"><span>${x.q}x ${esc(x.desc)}${est.setor === 'Todos' ? ` <i class="faint">· ${esc(x.st)}</i>` : ''}</span><b>${money(x.v)}</b></div>`).join('')}</div>`).join('')}</div></details>`; }).join('')}</div>`;
+    $$('[data-vd]', c).forEach((el) => el.addEventListener('click', () => { const vd = vds.find((x) => x.id === el.dataset.vd); if (vd) detalheVenda(vd); }));
   };
 
   // atalhos para "Vendas por dia" na tela Mês e na tela Hoje
