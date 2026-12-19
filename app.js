@@ -1319,7 +1319,7 @@
     }
     const item = S.carrinho.find((i) => i.variacao_id === x.id);
     if (item) { item.qtd += 1; item.estoque = x.estoque; }
-    else S.carrinho.push({ variacao_id: x.id, produto_id: p.id, nome: p.nome, tamanho: x.tamanho, cor: x.cor, preco: p.preco, preco_tab: p.preco, promo_qtd: p.promo_qtd || null, promo_preco: p.promo_preco, qtd: 1, estoque: x.estoque });
+    else S.carrinho.push({ sempromo: S.carrinho.some((i) => i.sempromo), variacao_id: x.id, produto_id: p.id, nome: p.nome, tamanho: x.tamanho, cor: x.cor, preco: p.preco, preco_tab: p.preco, promo_qtd: p.promo_qtd || null, promo_preco: p.promo_preco, qtd: 1, estoque: x.estoque });
     salvarCarrinho();
     renderCarrinho();
     toast(`+1 ${p.nome} ${rotuloVar(x)}`);
@@ -1328,11 +1328,11 @@
   // Promoção "a cada N por R$ X" (igual à do banco): conta o mesmo produto somando as linhas; preço mudado à mão não entra.
   function totaisLinhas(lista = S.carrinho) {
     const livres = {};
-    lista.forEach((i) => { if (i.promo_qtd && i.promo_preco != null && i.preco === i.preco_tab) livres[i.produto_id] = (livres[i.produto_id] || 0) + i.qtd; });
+    lista.forEach((i) => { if (i.promo_qtd && i.promo_preco != null && i.preco === i.preco_tab && !i.sempromo) livres[i.produto_id] = (livres[i.produto_id] || 0) + i.qtd; });
     Object.keys(livres).forEach((k) => { const it = lista.find((i) => i.produto_id === k); livres[k] = Math.floor(livres[k] / it.promo_qtd) * it.promo_qtd; });
     return lista.map((i) => {
       const bruto = i.preco * i.qtd;
-      if (!(i.promo_qtd && i.promo_preco != null && i.preco === i.preco_tab)) return { total: bruto, promo: 0 };
+      if (!(i.promo_qtd && i.promo_preco != null && i.preco === i.preco_tab && !i.sempromo)) return { total: bruto, promo: 0 };
       const pu = Math.min(i.qtd, livres[i.produto_id] || 0);
       livres[i.produto_id] -= pu;
       return pu ? { total: Math.round((pu * i.promo_preco / i.promo_qtd + (i.qtd - pu) * i.preco) * 100) / 100, promo: bruto - Math.round((pu * i.promo_preco / i.promo_qtd + (i.qtd - pu) * i.preco) * 100) / 100 } : { total: bruto, promo: 0 };
@@ -1351,6 +1351,7 @@
         <div class="right"><div class="stepper"><button type="button" data-menos="${n}" aria-label="Menos">−</button><span>${i.qtd}</span><button type="button" data-mais="${n}" aria-label="Mais">+</button></div>
           <div class="small num" style="margin-top:4px">${money(L[n].total)}${L[n].promo > 0 ? ' <span class="badge info">promoção</span>' : ''}</div></div></div>`).join(''); })()}</div>
       ${promoCarrinho() > 0 ? `<div class="total-linha"><span class="small muted">Promoção já descontada</span><span class="small up">−${brl(promoCarrinho())}</span></div>` : ''}
+      ${S.carrinho.some((i) => i.promo_qtd && i.promo_preco != null && i.qtd >= i.promo_qtd) ? `<button class="link-btn acao" type="button" data-promo-toggle style="margin:4px 0 8px">${S.carrinho.some((i) => i.sempromo) ? 'Promoção cancelada nesta venda · aplicar de novo' : 'Cancelar a promoção nesta venda'}</button>` : ''}
       <div class="total-linha grande"><span>Total</span><span>${money(totalCarrinho())}</span></div>
       <button class="btn prim bloco grande" type="button" data-pagar style="margin-top:12px">Ir para o pagamento</button>`;
   }
@@ -1359,7 +1360,10 @@
     el.onclick = async (e) => {
       const b = e.target.closest('button');
       if (!b) return;
-      if (b.hasAttribute('data-limpar')) {
+      if (b.hasAttribute('data-promo-toggle')) {
+        const cancelar = !S.carrinho.some((i) => i.sempromo);
+        S.carrinho.forEach((i) => { i.sempromo = cancelar; });
+      } else if (b.hasAttribute('data-limpar')) {
         if (!(await confirmar('Limpar o carrinho?', { ok: 'Limpar', perigo: true }))) return;
         S.carrinho = [];
       } else if (b.dataset.mais !== undefined) {
@@ -1525,7 +1529,7 @@
     $('#confirmar-venda', folha).addEventListener('click', async (e) => {
       const erro = $('#pag-erro', folha);
       if (!st.forma) { erro.textContent = 'Escolha a forma de pagamento.'; erro.classList.remove('hidden'); return; }
-      const itens = S.carrinho.map((i) => ({ variacao_id: i.variacao_id, quantidade: i.qtd, preco_unit: i.preco }));   // o banco refaz a promoção; aqui o preço é o de tabela
+      const itens = S.carrinho.map((i) => ({ variacao_id: i.variacao_id, quantidade: i.qtd, preco_unit: i.preco, sem_promocao: !!i.sempromo }));   // o banco refaz a promoção; aqui o preço é o de tabela
       const carrinhoAntes = S.carrinho.slice();
       await ocupado(e.currentTarget, async () => {
         try {

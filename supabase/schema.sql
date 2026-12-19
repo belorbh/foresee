@@ -583,7 +583,7 @@ begin
 
   -- promoção "a cada N por R$ X": conta as unidades do mesmo produto somando todas as linhas (estampas diferentes valem juntas)
   for v_ini in
-    select p.id as pid, p.promo_qtd, sum((e->>'quantidade')::int) as q
+    select p.id as pid, p.promo_qtd, sum(case when coalesce((e->>'sem_promocao')::boolean, false) then 0 else (e->>'quantidade')::int end) as q
       from jsonb_array_elements(p_itens) e
       join variacoes va on va.id = nullif(e->>'variacao_id', '')::uuid and va.loja_id = p_loja
       join produtos p on p.id = va.produto_id
@@ -615,7 +615,8 @@ begin
     v_total_it := v_qtd * v_preco;
     v_comis := v_qtd * v_var.comissao_un;
     v_pu := 0;
-    if v_var.promo_qtd is not null and v_var.promo_preco is not null and v_preco = round(v_var.preco, 2) then   -- preço mudado à mão: sem promoção
+    if v_var.promo_qtd is not null and v_var.promo_preco is not null and v_preco = round(v_var.preco, 2)
+       and not coalesce((v_item->>'sem_promocao')::boolean, false) then   -- o dono pode cancelar a promoção numa venda (sem_promocao)   -- preço mudado à mão: sem promoção
       v_pu := least(v_qtd, coalesce((v_rest->>(v_var.produto_id::text))::int, 0));
       v_rest := v_rest || jsonb_build_object(v_var.produto_id::text, coalesce((v_rest->>(v_var.produto_id::text))::int, 0) - v_pu);
       if v_pu > 0 then
