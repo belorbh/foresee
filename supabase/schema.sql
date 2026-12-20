@@ -132,6 +132,7 @@ create table if not exists public.venda_itens (
 );
 alter table public.venda_itens add column if not exists comissao_item numeric(12,2) not null default 0;
 alter table public.venda_itens add column if not exists sem_estoque boolean not null default false;   -- vendido com o estoque congelado: não baixou, e cancelar não devolve
+alter table public.lojas add column if not exists congelar_setores text[] not null default array['Imax','Adesivos'];   -- quais setores o modo lançamento congela
 alter table public.lojas add column if not exists congelar_estoque boolean not null default false;   -- modo lançamento: venda de Imax e Adesivos não mexe no estoque
 
 create table if not exists public.movimentos_estoque (
@@ -533,6 +534,7 @@ declare
   v_item      jsonb;
   v_var       record;
   v_cong      boolean;
+  v_cset      text[];
   v_sem       boolean;
   v_qtd       integer;
   v_preco     numeric(12,2);
@@ -555,7 +557,7 @@ begin
   if v_data < now() - interval '1 year' then raise exception 'A data da venda é muito antiga.'; end if;
   select nome into v_nome from membros where loja_id = p_loja and user_id = v_uid;
   if not found then raise exception 'Sem acesso a esta loja.'; end if;
-  select congelar_estoque into v_cong from lojas where id = p_loja;
+  select congelar_estoque, congelar_setores into v_cong, v_cset from lojas where id = p_loja;
   v_cong := coalesce(v_cong, false) and eh_dono(p_loja);   -- o congelamento vale só para as vendas lançadas pelo dono; vendedor e gerente seguem normal
   if p_vendedor is null then
     -- quem está logado e tem cadastro de vendedor: a venda já sai no nome dele (com comissão)
@@ -603,7 +605,7 @@ begin
       where va.id = nullif(v_item->>'variacao_id', '')::uuid and va.loja_id = p_loja
       for update of va;
     if not found then raise exception 'Peça não encontrada nesta loja.'; end if;
-    v_sem := coalesce(v_cong, false) and setor_do_produto(v_var.tipo, v_var.setor) in ('Imax', 'Adesivos');
+    v_sem := coalesce(v_cong, false) and setor_do_produto(v_var.tipo, v_var.setor) = any(coalesce(v_cset, array['Imax','Adesivos']));
     if v_var.tipo <> 'servico' and not v_sem and v_var.estoque < v_qtd then
       raise exception 'Só tem % peça(s) de % · % em estoque.', greatest(v_var.estoque, 0), v_var.nome,
         v_var.tamanho || case when v_var.cor <> '' then ' · ' || v_var.cor else '' end;

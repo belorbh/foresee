@@ -625,9 +625,9 @@
       buscar(', tipo, setor, promo_qtd, promo_preco').catch((e) => { if (/promo_/.test((e && e.message) || '')) return buscar(', tipo, setor'); throw e; })
         .catch((e) => { if (/tipo|setor/.test((e && e.message) || '')) return buscar(''); throw e; }),   // banco antigo, sem a coluna tipo
       custosDoDono(),
-      run(sb.from('lojas').select('congelar_estoque').eq('id', S.loja.id).maybeSingle()).then((r) => !!(r && r.congelar_estoque)).catch(() => false)   // banco antigo: sem o modo lançamento
+      run(sb.from('lojas').select('congelar_estoque, congelar_setores').eq('id', S.loja.id).maybeSingle()).then((r) => ({ on: !!(r && r.congelar_estoque), setores: (r && r.congelar_setores) || ['Imax', 'Adesivos'] })).catch(() => run(sb.from('lojas').select('congelar_estoque').eq('id', S.loja.id).maybeSingle()).then((r) => ({ on: !!(r && r.congelar_estoque), setores: ['Imax', 'Adesivos'] })).catch(() => ({ on: false, setores: [] })))   // banco antigo: sem o modo lançamento
     ]);
-    S.congelado = cong;
+    S.congelado = cong.on; S.congSetores = cong.setores;
     const custoDe = new Map((custos || []).map((c) => [c.produto_id, Number(c.custo) || 0]));
     const comDe = new Map((custos || []).map((c) => [c.produto_id, Number(c.comissao_un) || 0]));
     (data || []).forEach((p) => {
@@ -1221,13 +1221,13 @@
       <button class="barra-carrinho hidden" type="button" id="barra-carrinho"></button>`;
     renderCarrinho();
     // Modo lançamento: Imax e Adesivos vendem sem olhar nem baixar o estoque (o banco também não baixa)
-    const produtos = (await carregarProdutos()).filter((p) => p.ativo).map((p) => (S.congelado && dono() && !p.servico && ['Imax', 'Adesivos'].includes(setorDe(p)))
+    const produtos = (await carregarProdutos()).filter((p) => p.ativo).map((p) => (S.congelado && dono() && !p.servico && (S.congSetores || ['Imax', 'Adesivos']).includes(setorDe(p)))
       ? { ...p, estoque: 9999, congeladoVenda: true, variacoes: p.variacoes.map((x) => ({ ...x, estoque: 9999 })) } : p);
     if (S.editando) { v.querySelector('.page-head').insertAdjacentHTML('afterend', `<div class="card" style="margin:0 0 12px;border-color:var(--gold)"><b>Corrigindo a venda nº ${S.editando.numero}</b><div class="small muted">Mude as peças, quantidades ou o preço e finalize: a venda antiga é trocada pela nova.</div><button class="link-btn acao" type="button" id="sair-edicao">Desistir da correção</button></div>`); const se = v.querySelector('#sair-edicao'); if (se) se.addEventListener('click', () => { S.editando = null; S.carrinho = []; salvarCarrinho(); rotear(); }); }
-    if (S.congelado && dono()) v.querySelector('.page-head').insertAdjacentHTML('afterend', '<div class="card" style="margin:0 0 12px;border-color:var(--gold)"><b>Modo lançamento ligado</b><div class="small muted">Só as vendas lançadas por você (dono) de Imax e Adesivos não mexem no estoque. Vendedores e roupas seguem normais.</div></div>');
+    if (S.congelado && dono()) v.querySelector('.page-head').insertAdjacentHTML('afterend', '<div class="card" style="margin:0 0 12px;border-color:var(--gold)"><b>Modo lançamento ligado</b><div class="small muted">Só as vendas lançadas por você (dono) de ' + (S.congSetores || ['Imax', 'Adesivos']).join(' e ') + ' não mexem no estoque. Vendedores e roupas seguem normais.</div></div>');
     if (S.carrinho.length) {
       const est = {};
-      produtos.forEach((p) => p.variacoes.forEach((x) => { est[x.id] = x.estoque + (S.editando && !(S.congelado && dono() && ['Imax', 'Adesivos'].includes(setorDe(p))) ? (S.editando.qtds[x.id] || 0) : 0); }));
+      produtos.forEach((p) => p.variacoes.forEach((x) => { est[x.id] = x.estoque + (S.editando && !(S.congelado && dono() && (S.congSetores || ['Imax', 'Adesivos']).includes(setorDe(p))) ? (S.editando.qtds[x.id] || 0) : 0); }));
       let mudou = false;
       S.carrinho = S.carrinho.filter((i) => {
         if (!(i.variacao_id in est)) { mudou = true; return false; }
