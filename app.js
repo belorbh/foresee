@@ -1246,7 +1246,8 @@
     }
     const setoresV = SETORES.filter((st) => st === 'Barbearia' || produtos.some((p) => setorDe(p) === st));   // Barbearia sempre aparece (mesmo sem serviço cadastrado)
     const cats = setoresV.length > 1 ? setoresV.map((st) => '§' + st) : [...new Set(produtos.map((p) => p.categoria).filter(Boolean))].sort();
-    let cat = '';
+    let cat = LS.get('catvenda.' + S.loja.id, '');   // lembra o último filtro usado (Roupas, Barbearia…)
+    if (cat && !cats.includes(cat)) cat = '';
     const catsEl = $('#cats-venda');
     if (cats.length > 1) {
       catsEl.innerHTML = ['', ...cats].map((c) => `<button class="chip ${c === cat ? 'ativo' : ''}" type="button" data-cat="${esc(c)}">${c ? esc(c.replace(/^§/, '')) : 'Todos'}</button>`).join('');
@@ -1254,6 +1255,7 @@
         const b = e.target.closest('[data-cat]');
         if (!b) return;
         cat = b.dataset.cat;
+        LS.set('catvenda.' + S.loja.id, cat);
         $$('[data-cat]', catsEl).forEach((x) => x.classList.toggle('ativo', x.dataset.cat === cat));
         desenhar();
       });
