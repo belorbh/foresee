@@ -1942,7 +1942,7 @@
       <div class="page-head"><div><h1>${novo ? 'Novo produto' : esc(p.nome)}</h1>${!novo && !p.ativo ? '<p class="sub"><span class="badge warn">Arquivado</span></p>' : ''}</div></div>
       <form class="stack" id="f-prod" novalidate>
         <div class="card form">
-          <div class="campo"><span>O que é</span><div class="chips" id="tipos">${Object.entries(TIPOS).map(([k, t]) => `<button class="chip" type="button" data-tipo="${k}">${esc(t.nome)}</button>`).join('')}<button class="chip" type="button" data-tipo="barbearia">Barbearia</button></div>
+          <div class="campo"><span>O que é</span><div class="chips" id="tipos">${Object.entries(TIPOS).map(([k, t]) => `<button class="chip" type="button" data-tipo="${k}">${esc(t.nome)}</button>`).join('')}<button class="chip" type="button" data-tipo="barbearia">Barbearia · serviço</button><button class="chip" type="button" data-tipo="barbprod">Barbearia · produto (pomada)</button></div>
             <span class="ajuda" id="tipo-ajuda"></span></div>
           <div class="campo"><span>Setor (de quem é o lucro)</span><div class="chips" id="setores">${SETORES.map((st) => `<button class="chip" type="button" data-set="${esc(st)}">${esc(st)}</button>`).join('')}</div>
             <span class="ajuda" id="setor-ajuda"></span></div>
@@ -2006,7 +2006,8 @@
     function desenharTipo() {
       const t = tipoDe(ed);
       const ehBarb = ed.tipo === 'servico' && ed.setor === 'Barbearia';
-      $$('[data-tipo]', f).forEach((b) => b.classList.toggle('ativo', b.dataset.tipo === 'barbearia' ? ehBarb : (b.dataset.tipo === ed.tipo && !(ehBarb && b.dataset.tipo === 'servico'))));
+      const ehBProd = ed.tipo === 'outro' && ed.setor === 'Barbearia';
+      $$('[data-tipo]', f).forEach((b) => b.classList.toggle('ativo', b.dataset.tipo === 'barbearia' ? ehBarb : b.dataset.tipo === 'barbprod' ? ehBProd : (b.dataset.tipo === ed.tipo && !(ehBarb && b.dataset.tipo === 'servico') && !(ehBProd && b.dataset.tipo === 'outro'))));
       $('#tipo-ajuda').textContent = ed.tipo === 'servico' ? (ehBarb ? 'Serviço da barbearia (corte, barba…). Não tem estoque.' : 'Serviço não tem estoque. Ex.: aplicação de película.')  : '';
       $$('[data-set]', f).forEach((b) => b.classList.toggle('ativo', b.dataset.set === ed.setor));
       $('#setor-ajuda').textContent = DONO_SETOR[ed.setor] ? `Lucro de ${DONO_SETOR[ed.setor]}.` : '';
@@ -2014,7 +2015,7 @@
       ['#b-cat', '#b-mk', '#b-promo', '#b-com', '#margem'].forEach((s) => { const el = $(s, f); if (el) el.classList.toggle('hidden', ehBarb); });
       if (novo) $('h1', v).textContent = ehBarb ? 'Novo serviço' : 'Novo produto';
       $('#rot-nome').textContent = ehBarb ? 'Nome do serviço' : 'Nome do produto';
-      f.nome.placeholder = ehBarb ? 'Ex.: Degradê, Barba, Corte + barba' : 'Ex.: Camiseta Oversized Algodão';
+      f.nome.placeholder = ehBarb ? 'Ex.: Degradê, Barba, Corte + barba' : ehBProd ? 'Ex.: Pomada modeladora' : 'Ex.: Camiseta Oversized Algodão';
       const rc = $('#rot-custo'); if (rc) rc.textContent = ehBarb ? 'Custo do material (opcional)' : 'Custo (quanto pagou)';
       $('#btn-salvar-prod').textContent = novo ? (ehBarb ? 'Cadastrar serviço' : 'Cadastrar produto') : 'Salvar alterações';
       $('#bloco-tams').classList.toggle('hidden', !t.eixo1);
@@ -2051,8 +2052,9 @@
     $('#tipos').addEventListener('click', (e) => {
       const b = e.target.closest('[data-tipo]');
       if (!b) return;
+      if (b.dataset.tipo === 'barbprod') { if (ed.tipo !== 'outro') { ed.tipo = 'outro'; if (novo) { ed.tamanhos = []; ed.cores = []; ed.iniciais = {}; } } ed.setor = 'Barbearia'; desenharTipo(); desenharTams(); desenharCores(); desenharGrade(); return; }
       if (b.dataset.tipo === 'barbearia') { ed.tipo = 'servico'; ed.setor = 'Barbearia'; desenharTipo(); desenharTams(); desenharCores(); desenharGrade(); return; }
-      if (b.dataset.tipo === ed.tipo && !(ed.tipo === 'servico' && ed.setor === 'Barbearia')) return;
+      if (b.dataset.tipo === ed.tipo && ed.setor !== 'Barbearia') return;
       ed.tipo = b.dataset.tipo;
       ed.setor = tipoDe(ed).setor;
       if (novo) { ed.tamanhos = []; ed.cores = []; ed.iniciais = {}; }
