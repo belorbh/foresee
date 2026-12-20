@@ -642,7 +642,7 @@ begin
     v_pecas    := v_pecas + v_qtd;
   end loop;
 
-  if v_desc < 0 or v_desc > v_subtotal then raise exception 'Desconto inválido.'; end if;
+  if v_desc > v_subtotal or v_desc < -v_subtotal * 5 - 1000 then raise exception 'Desconto ou acréscimo inválido.'; end if;   -- negativo = acréscimo
 
   update vendas set subtotal = v_subtotal, desconto = v_desc, total = v_subtotal - v_desc,
                     custo_total = v_custo, pecas = v_pecas,
@@ -899,7 +899,7 @@ begin
     raise exception 'Cliente não encontrado.';
   end if;
   v_desc := round(coalesce(p_desconto, 0), 2);
-  if v_desc < 0 or v_desc > v.subtotal then raise exception 'O desconto não pode ser maior que o valor da venda.'; end if;
+  if v_desc > v.subtotal or v_desc < -v.subtotal * 5 - 1000 then raise exception 'O desconto não pode ser maior que o valor da venda.'; end if;
   v_total := v.subtotal - v_desc;
   v_cad := v.vendedor_cad_id; v_nome := v.vendedor_nome;
   if p_mudar_vendedor then

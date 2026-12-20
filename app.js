@@ -1439,10 +1439,10 @@
     if (!S.carrinho.length) return;
     if (folhaCarrinho) { folhaCarrinho.fechar(); folhaCarrinho = null; }
     const hojeIso = isoData(new Date());
-    const st = { descModo: 'R$', descValor: 0, cliente: null, forma: '', parcelas: 1, recebido: 0, obs: '', canal: LS.get('canal.' + S.loja.id, 'Loja física'), data: hojeIso, vendedor: null };
-    if (S.editando) { const e = S.editando; Object.assign(st, { data: e.data, forma: e.forma || '', canal: e.canal || st.canal, cliente: e.cliente, vendedor: e.vendedor, parcelas: e.parcelas || 1, descModo: 'R$', descValor: e.desconto, obs: e.obs }); }
+    const st = { descModo: 'R$', descValor: 0, acresc: false, cliente: null, forma: '', parcelas: 1, recebido: 0, obs: '', canal: LS.get('canal.' + S.loja.id, 'Loja física'), data: hojeIso, vendedor: null };
+    if (S.editando) { const e = S.editando; Object.assign(st, { data: e.data, forma: e.forma || '', canal: e.canal || st.canal, cliente: e.cliente, vendedor: e.vendedor, parcelas: e.parcelas || 1, descModo: 'R$', descValor: Math.abs(e.desconto), acresc: e.desconto < 0, obs: e.obs }); }
     const sub = totalCarrinho();
-    const desconto = () => Math.min(sub, Math.max(0, st.descModo === '%' ? Math.round(sub * st.descValor) / 100 : st.descValor));
+    const desconto = () => { const v = Math.max(0, st.descModo === '%' ? Math.round(sub * st.descValor) / 100 : st.descValor); return st.acresc ? -v : Math.min(sub, v); };   // negativo = acréscimo (venda saiu por mais)
     const total = () => Math.max(0, sub - desconto());
 
     const { folha, fechar } = abrirFolha(`${cabFolha('Pagamento', `${plural(pecasCarrinho(), 'peça', 'peças')} · ${brl(sub)}`)}
@@ -1452,7 +1452,7 @@
           <span class="ajuda" id="data-info">Hoje</span></label>
         <div class="campo hidden" id="campo-vendedor"><span>Vendedor</span><div class="chips" id="pag-vendedores"></div></div>
         <div class="campo"><span>Cliente</span><div id="pag-cliente"></div></div>
-        <div class="campo"><span>Desconto</span><div class="row"><div class="seg" id="desc-modo"><button type="button" data-m="R$" class="ativo">R$</button><button type="button" data-m="%">%</button></div>
+        <div class="campo"><div class="row" style="justify-content:space-between"><span id="rot-desc">Desconto</span><div class="seg" id="desc-tipo"><button type="button" data-t="d" class="ativo">Desconto</button><button type="button" data-t="a">Acréscimo</button></div></div><div class="row"><div class="seg" id="desc-modo"><button type="button" data-m="R$" class="ativo">R$</button><button type="button" data-m="%">%</button></div>
           <input class="input grow" id="desc-valor" inputmode="decimal" placeholder="0"></div><span class="ajuda" id="desc-info"></span></div>
         <div class="campo"><span>Forma de pagamento</span><div class="pagamentos">${FORMAS.map(([f, i]) => `<button class="pag" type="button" data-forma="${f}">${i}${f}</button>`).join('')}</div></div>
         <div class="campo hidden" id="campo-parcelas"><span>Parcelas</span><select class="input" id="parcelas">${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">${i + 1}x</option>`).join('')}</select></div>
@@ -1461,7 +1461,7 @@
         <label class="campo hidden" id="campo-obs"><span>Observação</span><input class="input" id="obs" maxlength="200" placeholder="Ex.: troca até sábado"></label>
         <div class="card flat" style="background:var(--surface-2);border:0">
           <div class="total-linha"><span class="muted">Subtotal</span><span>${money(sub)}</span></div>
-          <div class="total-linha"><span class="muted">Desconto</span><span id="tot-desc">${money(0)}</span></div>
+          <div class="total-linha"><span class="muted" id="tot-desc-rot">Desconto</span><span id="tot-desc">${money(0)}</span></div>
           <div class="total-linha grande"><span>Total</span><span id="tot-total">${money(sub)}</span></div>
         </div>
         <p class="erro-msg hidden" id="pag-erro"></p>
@@ -1470,9 +1470,10 @@
 
     const atualizar = () => {
       const d = desconto();
-      $('#tot-desc', folha).innerHTML = d ? `− ${money(d)}` : money(0);
+      $('#tot-desc', folha).innerHTML = d < 0 ? `+ ${money(-d)}` : d ? `− ${money(d)}` : money(0);
+      $('#tot-desc-rot', folha).textContent = d < 0 ? 'Acréscimo' : 'Desconto';
       $('#tot-total', folha).innerHTML = money(total());
-      $('#desc-info', folha).textContent = d ? `${pct(d / sub, 1)} de desconto (${brl(d)})` : '';
+      $('#desc-info', folha).textContent = d < 0 ? `${pct(-d / sub, 1)} de acréscimo (${brl(-d)})` : d ? `${pct(d / sub, 1)} de desconto (${brl(d)})` : '';
       const conf = $('#confirmar-venda', folha);
       conf.innerHTML = `Confirmar venda · <span class="money">${brl(total())}</span>`;
       $$('[data-forma]', folha).forEach((b) => b.classList.toggle('ativo', b.dataset.forma === st.forma));
@@ -1521,6 +1522,13 @@
       st.descValor = parseMoney($('#desc-valor', folha).value);
       atualizar();
     });
+    $('#desc-tipo', folha).addEventListener('click', (e) => {
+      const b = e.target.closest('[data-t]');
+      if (!b) return;
+      st.acresc = b.dataset.t === 'a';
+      $$('#desc-tipo button', folha).forEach((x) => x.classList.toggle('ativo', x === b));
+      atualizar();
+    });
     $('#desc-valor', folha).addEventListener('input', (e) => { st.descValor = parseMoney(e.target.value); atualizar(); });
     $$('[data-forma]', folha).forEach((b) => b.addEventListener('click', () => { st.forma = b.dataset.forma; $('#pag-erro', folha).classList.add('hidden'); atualizar(); }));
     $$('[data-canal]', folha).forEach((b) => b.addEventListener('click', () => { st.canal = b.dataset.canal; LS.set('canal.' + S.loja.id, st.canal); atualizar(); }));
@@ -1564,7 +1572,7 @@
     const linhasT = totaisLinhas(itens);
     const linhas = itens.map((i, n) => `${i.qtd}x ${i.nome} (${rotuloVar(i)}) — ${brl(linhasT[n] ? linhasT[n].total : i.preco * i.qtd)}`);
     return [`*${S.loja.nome}*`, `Comprovante da venda nº ${numero} · ${fmtData(data)} ${fmtHora(data)}`, '', ...linhas, '',
-      t.desconto ? `Subtotal: ${brl(t.sub)}\nDesconto: − ${brl(t.desconto)}` : null,
+      t.desconto ? `Subtotal: ${brl(t.sub)}\n${t.desconto < 0 ? 'Acréscimo: + ' + brl(-t.desconto) : 'Desconto: − ' + brl(t.desconto)}` : null,
       `*Total: ${brl(t.sub - t.desconto)}*`, `Pagamento: ${t.forma}${t.forma === 'Crédito' && t.parcelas > 1 ? ` em ${t.parcelas}x` : ''}`, '', 'Obrigado pela compra!']
       .filter((x) => x !== null).join('\n');
   }
@@ -1662,7 +1670,7 @@
             <div class="avatar ${x.status === 'cancelada' ? 'cinza' : ''}" style="font-size:12px">nº${x.numero}</div>
             <div class="grow" style="min-width:0"><div class="tit ellipsis">${x.clientes ? esc(x.clientes.nome) : '<span class="muted">Sem cliente cadastrado</span>'}</div>
               <div class="sub">${fmtHora(x.data)} · ${esc(x.canal || 'Loja física')} · ${esc(x.forma_pagamento)}${x.parcelas > 1 ? ` ${x.parcelas}x` : ''} · ${plural(x.pecas, 'peça', 'peças')}${x.vendedor_nome ? ' · ' + esc(x.vendedor_nome) : ''}</div></div>
-            <div class="right">${x.status === 'cancelada' ? '<span class="badge danger">Cancelada</span>' : `<b class="num">${money(x.total)}</b>`}${Number(x.desconto) > 0 && x.status !== 'cancelada' ? `<div class="tiny faint">−${brl(x.desconto)}</div>` : ''}</div></button>`).join('');
+            <div class="right">${x.status === 'cancelada' ? '<span class="badge danger">Cancelada</span>' : `<b class="num">${money(x.total)}</b>`}${Number(x.desconto) !== 0 && x.status !== 'cancelada' ? `<div class="tiny faint">${Number(x.desconto) < 0 ? '+' + brl(-x.desconto) : '−' + brl(x.desconto)}</div>` : ''}</div></button>`).join('');
         html += '</div>';
       });
       html += '</div>';
@@ -1761,7 +1769,7 @@
       <div class="lista">${itens.map((i) => `<div class="item" style="cursor:default"><div class="grow"><div class="tit">${esc(i.descricao)}</div><div class="sub">${i.quantidade} × ${brl(i.preco_unit)}</div></div><b class="num">${money(i.total)}</b></div>`).join('')}</div>
       <div class="card flat" style="background:var(--surface-2);border:0;margin-top:10px">
         <div class="total-linha"><span class="muted">Subtotal</span><span>${money(venda.subtotal)}</span></div>
-        ${Number(venda.desconto) ? `<div class="total-linha"><span class="muted">Desconto</span><span>− ${money(venda.desconto)}</span></div>` : ''}
+        ${Number(venda.desconto) ? `<div class="total-linha"><span class="muted">${Number(venda.desconto) < 0 ? 'Acréscimo' : 'Desconto'}</span><span>${Number(venda.desconto) < 0 ? '+ ' + money(-venda.desconto) : '− ' + money(venda.desconto)}</span></div>` : ''}
         <div class="total-linha grande"><span>Total</span><span>${money(venda.total)}</span></div>
         <div class="small muted" style="margin-top:6px">${esc(venda.canal || 'Loja física')} · ${esc(venda.forma_pagamento)}${venda.parcelas > 1 ? ` em ${venda.parcelas}x` : ''}${venda.clientes ? ' · ' + esc(venda.clientes.nome) : ''}</div>
         ${venda.observacao ? `<div class="small" style="margin-top:6px">${esc(venda.observacao)}</div>` : ''}
