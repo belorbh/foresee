@@ -1944,18 +1944,18 @@
             <span class="ajuda" id="tipo-ajuda"></span></div>
           <div class="campo"><span>Setor (de quem é o lucro)</span><div class="chips" id="setores">${SETORES.map((st) => `<button class="chip" type="button" data-set="${esc(st)}">${esc(st)}</button>`).join('')}</div>
             <span class="ajuda" id="setor-ajuda"></span></div>
-          <label class="campo"><span>Nome do produto</span><input class="input" name="nome" required value="${esc(p ? p.nome : '')}" placeholder="Ex.: Camiseta Oversized Algodão"></label>
-          <div class="duo"><label class="campo"><span>Categoria</span><input class="input" name="categoria" list="lista-cats" value="${esc(p ? p.categoria || '' : '')}" placeholder="Ex.: Camisetas"></label>
+          <label class="campo"><span id="rot-nome">Nome do produto</span><input class="input" name="nome" required value="${esc(p ? p.nome : '')}" placeholder="Ex.: Camiseta Oversized Algodão"></label>
+          <div class="duo" id="b-cat"><label class="campo"><span>Categoria</span><input class="input" name="categoria" list="lista-cats" value="${esc(p ? p.categoria || '' : '')}" placeholder="Ex.: Camisetas"></label>
             <label class="campo"><span>Marca / fornecedor</span><input class="input" name="marca" value="${esc(p ? p.marca || '' : '')}"></label></div>
           <datalist id="lista-cats">${cats.map((c) => `<option value="${esc(c)}"></option>`).join('')}</datalist>
-          ${verCusto ? `<div class="duo"><label class="campo"><span>Custo (quanto pagou)</span><div class="prefix"><b>R$</b><input class="input" name="custo" inputmode="decimal" value="${p ? moneyInput(p.custo) : ''}" placeholder="0,00"></div></label>
+          ${verCusto ? `<div class="duo"><label class="campo"><span id="rot-custo">Custo (quanto pagou)</span><div class="prefix"><b>R$</b><input class="input" name="custo" inputmode="decimal" value="${p ? moneyInput(p.custo) : ''}" placeholder="0,00"></div></label>
             <label class="campo"><span>Preço de venda</span><div class="prefix"><b>R$</b><input class="input" name="preco" inputmode="decimal" value="${p ? moneyInput(p.preco) : ''}" placeholder="0,00"></div></label></div>
-          <div class="row wrap" style="gap:8px"><span class="small muted">Preço pelo custo:</span>${[2, 2.5, 3].map((x) => `<button class="chip" type="button" data-mk="${x}">${String(x).replace('.', ',')}x</button>`).join('')}</div>
+          <div class="row wrap" id="b-mk" style="gap:8px"><span class="small muted">Preço pelo custo:</span>${[2, 2.5, 3].map((x) => `<button class="chip" type="button" data-mk="${x}">${String(x).replace('.', ',')}x</button>`).join('')}</div>
           <p class="small" id="margem"></p>` : `<label class="campo"><span>Preço de venda</span><div class="prefix"><b>R$</b><input class="input" name="preco" inputmode="decimal" value="${p ? moneyInput(p.preco) : ''}" placeholder="0,00"></div></label>
           <p class="small muted">O custo da peça só o dono vê e muda.</p>`}
-          <div class="campo"><span>Promoção (opcional)</span><div class="row" style="gap:8px;align-items:center"><span class="small">A cada</span><input class="input" name="promo_qtd" inputmode="numeric" style="max-width:70px" value="${p && p.promo_qtd ? p.promo_qtd : ''}" placeholder="3"><span class="small">por R$</span><input class="input" name="promo_preco" inputmode="decimal" style="max-width:110px" value="${p && p.promo_qtd ? moneyInput(p.promo_preco) : ''}" placeholder="50,00"></div>
+          <div class="campo" id="b-promo"><span>Promoção (opcional)</span><div class="row" style="gap:8px;align-items:center"><span class="small">A cada</span><input class="input" name="promo_qtd" inputmode="numeric" style="max-width:70px" value="${p && p.promo_qtd ? p.promo_qtd : ''}" placeholder="3"><span class="small">por R$</span><input class="input" name="promo_preco" inputmode="decimal" style="max-width:110px" value="${p && p.promo_qtd ? moneyInput(p.promo_preco) : ''}" placeholder="50,00"></div>
             <span class="ajuda">Ex.: cartela R$ 20, a cada 3 por R$ 50. O caixa aplica sozinho. Deixe em branco se não tem.</span></div>
-          ${dono() ? `<label class="campo"><span>Sua comissão por unidade vendida</span><div class="prefix"><b>R$</b><input class="input" name="comissao_un" inputmode="decimal" value="${p && p.comissao_un ? moneyInput(p.comissao_un) : ''}" placeholder="0,00"></div>
+          ${dono() ? `<label class="campo" id="b-com"><span>Sua comissão por unidade vendida</span><div class="prefix"><b>R$</b><input class="input" name="comissao_un" inputmode="decimal" value="${p && p.comissao_un ? moneyInput(p.comissao_un) : ''}" placeholder="0,00"></div>
             <span class="ajuda">Só o dono vê. Na promoção, 1 unidade de cada grupo não rende comissão (ex.: 3 cartelas = comissão de 2). Sai do lucro do setor.</span></label>` : ''}
         </div>
         <div class="card form" id="card-grade">
@@ -1973,7 +1973,7 @@
           <label class="campo"><span>Avisar quando tiver até</span><div class="row"><input class="input" name="minimo" type="number" min="0" inputmode="numeric" value="${minimo}" style="max-width:90px"><span class="muted small">de cada um</span></div></label>
         </div>
         <p class="erro-msg hidden" id="prod-erro"></p>
-        <button class="btn prim bloco grande" type="submit">${novo ? 'Cadastrar produto' : 'Salvar alterações'}</button>
+        <button class="btn prim bloco grande" type="submit" id="btn-salvar-prod">${novo ? 'Cadastrar produto' : 'Salvar alterações'}</button>
         ${novo ? '' : `<div class="card"><h2>Histórico do estoque</h2><div id="hist">${carregandoHTML()}</div></div>
           <button class="btn ${p.ativo ? 'perigo' : ''} bloco" type="button" id="arquivar">${p.ativo ? `${ic.trash}Arquivar produto` : 'Reativar produto'}</button>`}
       </form>`;
@@ -2009,6 +2009,12 @@
       $$('[data-set]', f).forEach((b) => b.classList.toggle('ativo', b.dataset.set === ed.setor));
       $('#setor-ajuda').textContent = DONO_SETOR[ed.setor] ? `Lucro de ${DONO_SETOR[ed.setor]}.` : '';
       $('#card-grade').classList.toggle('hidden', ed.tipo === 'servico');
+      ['#b-cat', '#b-mk', '#b-promo', '#b-com', '#margem'].forEach((s) => { const el = $(s, f); if (el) el.classList.toggle('hidden', ehBarb); });
+      if (novo) $('h1', v).textContent = ehBarb ? 'Novo serviço' : 'Novo produto';
+      $('#rot-nome').textContent = ehBarb ? 'Nome do serviço' : 'Nome do produto';
+      f.nome.placeholder = ehBarb ? 'Ex.: Degradê, Barba, Corte + barba' : 'Ex.: Camiseta Oversized Algodão';
+      const rc = $('#rot-custo'); if (rc) rc.textContent = ehBarb ? 'Custo do material (opcional)' : 'Custo (quanto pagou)';
+      $('#btn-salvar-prod').textContent = novo ? (ehBarb ? 'Cadastrar serviço' : 'Cadastrar produto') : 'Salvar alterações';
       $('#bloco-tams').classList.toggle('hidden', !t.eixo1);
       $('#bloco-cores').classList.toggle('hidden', !t.eixo2);
       if (t.eixo1) { $('#rot-tams').textContent = t.eixo1; $('#tam-outro').placeholder = t.outro1; }
