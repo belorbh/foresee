@@ -817,3 +817,9 @@ details.dia-det[open] > summary::after { content: "Fechar ▴"; }
 .lista-venda { padding-bottom: 150px; }
 @media (min-width: 900px) { .lista-venda { padding-bottom: 0; } }
 body:has(.caixa) .fab-vender { display: none; }
+
+/* Pagamento: nada passa da largura da tela (a data estourava e dava zoom/rolagem pro lado) */
+.folha { overflow-x: hidden; }
+.folha * { max-width: 100%; }
+input[type="date"].input { min-width: 0; width: 100%; -webkit-appearance: none; appearance: none; text-align: center; }
+html, body { overflow-x: hidden; }
