@@ -812,3 +812,8 @@ details.dia-det[open] > summary::after { content: "Fechar ▴"; }
 .dia-venda { background: var(--surface-2, #1b1b1a); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
 .dia-vh { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
 .dia-it { display: flex; justify-content: space-between; gap: 10px; font-size: 13.5px; padding: 3px 0; } .dia-it b { white-space: nowrap; }
+
+/* Nova venda: o último item da lista não fica escondido atrás da barra do carrinho, e o "+" some (já estamos vendendo) */
+.lista-venda { padding-bottom: 150px; }
+@media (min-width: 900px) { .lista-venda { padding-bottom: 0; } }
+body:has(.caixa) .fab-vender { display: none; }
