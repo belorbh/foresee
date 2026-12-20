@@ -1244,7 +1244,7 @@
       lista.innerHTML = soVendedor() ? vazioHTML(ic.shirt, 'Nenhum produto cadastrado', 'Peça para o dono ou gerente cadastrar os produtos.', null, '') : vazioHTML(ic.shirt, 'Nenhum produto cadastrado', 'Cadastre os produtos para vender pelo app.', '#/produto/novo', 'Cadastrar produto');
       return;
     }
-    const setoresV = SETORES.filter((st) => produtos.some((p) => setorDe(p) === st));
+    const setoresV = SETORES.filter((st) => st === 'Barbearia' || produtos.some((p) => setorDe(p) === st));   // Barbearia sempre aparece (mesmo sem serviço cadastrado)
     const cats = setoresV.length > 1 ? setoresV.map((st) => '§' + st) : [...new Set(produtos.map((p) => p.categoria).filter(Boolean))].sort();
     let cat = '';
     const catsEl = $('#cats-venda');
@@ -1269,7 +1269,7 @@
           <div class="grow" style="min-width:0"><div class="tit ellipsis" style="font-weight:650">${esc(p.nome)}</div>
           <div class="small ${p.estoque || p.servico ? 'muted' : 'down'}">${p.servico ? 'Serviço' : p.congeladoVenda ? 'Lançamento · sem baixa de estoque' : p.estoque ? unid(p, p.estoque) + ' em estoque' : 'Sem estoque'}${p.categoria ? ' · ' + esc(p.categoria) : ''}</div></div>
           <div class="preco">${money(p.preco)}</div></button>`).join('')
-        : '<p class="muted" style="padding:20px 4px">Nenhum produto encontrado.</p>';
+        : (cat === '§Barbearia' && !t && dono() ? `<div class="card" style="margin-top:6px"><b>Nenhum serviço da barbearia ainda</b><div class="small muted" style="margin:4px 0 10px">Cadastre cada serviço uma vez (ex.: Corte, Barba, Corte + barba) com o preço. Escolha o tipo Serviço e o setor Barbearia. Depois é só tocar para lançar.</div><a class="btn prim bloco" href="#/produto/novo">${ic.plus}Cadastrar serviço</a></div>` : '<p class="muted" style="padding:20px 4px">Nenhum produto encontrado.</p>');
     }
     lista.addEventListener('click', (e) => {
       const b = e.target.closest('[data-prod]');
