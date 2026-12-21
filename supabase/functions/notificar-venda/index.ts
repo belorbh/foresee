@@ -1,6 +1,6 @@
 // Foresee · notificação de venda (Edge Function do Supabase)
 // GET  → devolve a chave pública do push (cria as chaves na primeira vez)
-// POST { venda_id } → avisa dono e gerentes da loja: "Venda aprovada! Valor: R$ X – Forma"
+// POST { venda_id } → avisa dono e gerentes da loja: "Venda aprovada! · Setor" + "Valor: R$ X – Forma"
 // POST { teste: true } → manda uma notificação de teste só para os aparelhos de quem pediu
 import { createClient } from "npm:@supabase/supabase-js@2.117.3";
 import webpush from "npm:web-push@3.6.7";
@@ -29,6 +29,10 @@ async function chaves() {
 
 const brl = (v: unknown) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(v) || 0).replace(/ /g, " ");
 const FORMA: Record<string, string> = { "Crédito": "Cartão de crédito", "Débito": "Cartão de débito" };
+// Setor do produto (mesma regra do banco: setor escrito, senão pelo tipo)
+const SETOR_TIPO: Record<string, string> = { roupa: "Roupas", outro: "Roupas", adesivo: "Adesivos" };
+const setorDe = (tipo: string | null, setor: string | null) => (setor || "").trim() || SETOR_TIPO[tipo || "roupa"] || "Imax";
+const ORDEM = ["Roupas", "Imax", "Adesivos", "Barbearia"];
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -55,7 +59,15 @@ Deno.serve(async (req) => {
       if (!m) return json({ erro: "Sem acesso." }, 403);
       const forma = (FORMA[v.forma_pagamento] || v.forma_pagamento) +
         (v.forma_pagamento === "Crédito" && v.parcelas > 1 ? ` ${v.parcelas}x` : "");
-      payload = { title: "Venda aprovada!", body: `Valor: ${brl(v.total)} – ${forma}`, tag: "venda-" + v.id, url: "./#/vendas" };
+      // de que setor é a venda: um setor só ("Adesivos") ou vários ("Roupas + Adesivos")
+      const { data: its } = await admin.from("venda_itens").select("produto_id").eq("venda_id", v.id);
+      const pids = [...new Set((its || []).map((x) => x.produto_id).filter(Boolean))];
+      const { data: prods } = pids.length ? await admin.from("produtos").select("id, tipo, setor").in("id", pids) : { data: [] };
+      const porId = new Map((prods || []).map((p) => [p.id, p]));
+      const setores = [...new Set((its || []).map((x) => { const p = porId.get(x.produto_id); return setorDe(p?.tipo ?? null, p?.setor ?? null); }))]
+        .sort((a, b) => (ORDEM.indexOf(a) < 0 ? 99 : ORDEM.indexOf(a)) - (ORDEM.indexOf(b) < 0 ? 99 : ORDEM.indexOf(b)));
+      const titulo = "Venda aprovada!" + (setores.length ? " · " + setores.join(" + ") : "");
+      payload = { title: titulo, body: `Valor: ${brl(v.total)} – ${forma}`, tag: "venda-" + v.id, url: "./#/vendas" };
       const { data: equipe } = await admin.from("membros").select("user_id").eq("loja_id", v.loja_id).in("papel", ["dono", "gerente"]);
       const ids = (equipe || []).map((x) => x.user_id);
       if (ids.length) {
