@@ -1641,17 +1641,29 @@
       <div id="vendas-conteudo">${carregandoHTML()}</div>`;
     $$('[data-per]', v).forEach((b) => b.addEventListener('click', () => { location.hash = '#/vendas/' + b.dataset.per; }));
 
-    const vendas = await run(sb.from('vendas')
+    const [vendas, comMes] = await Promise.all([run(sb.from('vendas')
       .select('id, numero, data, canal, cliente_id, vendedor_nome, vendedor_cad_id, comissao, subtotal, desconto, total, pecas, forma_pagamento, parcelas, status, observacao, clientes(nome, telefone)')
       .eq('loja_id', S.loja.id).gte('data', de.toISOString()).lt('data', ate.toISOString())
-      .order('data', { ascending: false }));
+      .order('data', { ascending: false })),
+      // vendedor vê quanto gerou de comissão no mês (o banco já entrega a ele só as vendas dele)
+      soVendedor() ? run(sb.from('vendas').select('data, total, comissao').eq('loja_id', S.loja.id).eq('status', 'concluida').gte('data', inicioMes(agora).toISOString()).lt('data', inicioMes(agora, 1).toISOString())).catch(() => null) : Promise.resolve(null)]);
     if (!vivo(token)) return;
     const box = $('#vendas-conteudo');
     const ok = vendas.filter((x) => x.status === 'concluida');
     const fat = ok.reduce((s, x) => s + Number(x.total), 0);
     const pecas = ok.reduce((s, x) => s + x.pecas, 0);
     const canceladas = vendas.length - ok.length;
-    let html = `<div class="grid k4" style="margin-bottom:14px">
+    let html = '';
+    if (comMes) {
+      const kH = isoData(agora);
+      const cm = comMes.reduce((t, x) => t + (Number(x.comissao) || 0), 0);
+      const cmH = comMes.filter((x) => isoData(new Date(x.data)) === kH).reduce((t, x) => t + (Number(x.comissao) || 0), 0);
+      const vm = comMes.reduce((t, x) => t + (Number(x.total) || 0), 0);
+      html += `<div class="card hoje-hero" style="margin-bottom:14px"><div class="hoje-rot">Sua comissão em ${MESES[agora.getMonth()]}</div>
+        <div class="hoje-valor num">${money(cm)}</div>
+        <div class="hoje-sub"><b>${comMes.length}</b> ${comMes.length === 1 ? 'venda' : 'vendas'} no mês · ${money(vm)} vendido · hoje <b>${money(cmH)}</b></div></div>`;
+    }
+    html += `<div class="grid k4" style="margin-bottom:14px">
       <div class="card kpi destaque"><div class="rotulo">Faturamento</div><div class="valor">${money(fat)}</div><div class="det">${plural(ok.length, 'venda', 'vendas')}</div></div>
       <div class="card kpi"><div class="rotulo">Ticket médio</div><div class="valor">${money(ok.length ? fat / ok.length : 0)}</div></div>
       <div class="card kpi"><div class="rotulo">Peças</div><div class="valor">${pecas}</div><div class="det">${ok.length ? n1(pecas / ok.length) + ' por venda' : '–'}</div></div>
@@ -1669,7 +1681,7 @@
         html += lista.map((x) => `<button class="item" type="button" data-venda="${x.id}">
             <div class="avatar ${x.status === 'cancelada' ? 'cinza' : ''}" style="font-size:12px">nº${x.numero}</div>
             <div class="grow" style="min-width:0"><div class="tit ellipsis">${x.clientes ? esc(x.clientes.nome) : '<span class="muted">Sem cliente cadastrado</span>'}</div>
-              <div class="sub">${fmtHora(x.data)} · ${esc(x.canal || 'Loja física')} · ${esc(x.forma_pagamento)}${x.parcelas > 1 ? ` ${x.parcelas}x` : ''} · ${plural(x.pecas, 'peça', 'peças')}${x.vendedor_nome ? ' · ' + esc(x.vendedor_nome) : ''}</div></div>
+              <div class="sub">${fmtHora(x.data)} · ${esc(x.canal || 'Loja física')} · ${esc(x.forma_pagamento)}${x.parcelas > 1 ? ` ${x.parcelas}x` : ''} · ${plural(x.pecas, 'peça', 'peças')}${x.vendedor_nome ? ' · ' + esc(x.vendedor_nome) : ''}${soVendedor() && Number(x.comissao) > 0 && x.status !== 'cancelada' ? ' · comissão ' + money(x.comissao) : ''}</div></div>
             <div class="right">${x.status === 'cancelada' ? '<span class="badge danger">Cancelada</span>' : `<b class="num">${money(x.total)}</b>`}${Number(x.desconto) !== 0 && x.status !== 'cancelada' ? `<div class="tiny faint">${Number(x.desconto) < 0 ? '+' + brl(-x.desconto) : '−' + brl(x.desconto)}</div>` : ''}</div></button>`).join('');
         html += '</div>';
       });
