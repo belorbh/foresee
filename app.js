@@ -1806,7 +1806,7 @@
       abrirFolha(`${cabFolha('Vendedor desta venda', `Venda nº ${venda.numero} · ${brl(venda.total)}`)}
         <div class="lista">${[{ id: null, nome: 'Sem vendedor', comissao_pct: 0 }, ...vs].map((x) => `<button class="item" type="button" data-v="${x.id || ''}">
           <div class="avatar cinza">${esc(iniciais(x.nome))}</div><div class="grow"><div class="tit">${esc(x.nome)}</div>
-          <div class="sub">${x.id ? `${n1(x.comissao_pct)}% · comissão ${brl(Math.round(venda.total * x.comissao_pct) / 100)}` : 'sem comissão'}</div></div>
+          <div class="sub">${x.id ? `${n1(x.comissao_pct)}% · só sobre as roupas` : 'sem comissão'}</div></div>
           ${(x.id || null) === (venda.vendedor_cad_id || null) ? '<span class="badge ok">Atual</span>' : ''}</button>`).join('')}</div>`, {
         aoAbrir: (f2, fechar2) => {
           $$('[data-v]', f2).forEach((b) => b.addEventListener('click', async () => {

@@ -647,9 +647,11 @@ begin
   if v_desc > v_subtotal or v_desc < -v_subtotal * 5 - 1000 then raise exception 'Desconto ou acréscimo inválido.'; end if;   -- negativo = acréscimo
 
   update vendas set subtotal = v_subtotal, desconto = v_desc, total = v_subtotal - v_desc,
-                    custo_total = v_custo, pecas = v_pecas,
-                    comissao = round((v_subtotal - v_desc) * coalesce(v_pct, 0) / 100, 2)
+                    custo_total = v_custo, pecas = v_pecas
     where id = v_venda;
+  if p_vendedor is not null then   -- comissão do vendedor: só sobre as peças de Roupas
+    update vendas set comissao = comissao_vendedor(v_venda, v_pct) where id = v_venda;
+  end if;
 
   return jsonb_build_object('id', v_venda, 'numero', v_numero, 'total', v_subtotal - v_desc);
 end $$;
@@ -859,6 +861,22 @@ begin
   if not found then raise exception 'Pessoa não encontrada na equipe.'; end if;
 end $$;
 
+-- ---------- Comissão do vendedor: só nas vendas de Roupas -----------------
+-- O vendedor ganha a % dele apenas sobre as peças do setor Roupas (nada em Imax, Barbearia e Adesivos).
+-- O desconto/acréscimo da venda é dividido entre os itens, pelo valor de cada um.
+create or replace function public.comissao_vendedor(p_venda uuid, p_pct numeric)
+returns numeric language plpgsql stable set search_path = public as $$
+begin
+  return (select round(coalesce(sum(i.total * case when v.subtotal > 0 then (v.subtotal - v.desconto) / v.subtotal else 1 end), 0)
+               * coalesce(p_pct, 0) / 100, 2)
+    from venda_itens i
+    join vendas v on v.id = i.venda_id
+    left join produtos p on p.id = i.produto_id
+   where i.venda_id = p_venda
+     and setor_do_produto(coalesce(p.tipo, 'roupa'), p.setor) = 'Roupas');
+end $$;
+revoke execute on function public.comissao_vendedor(uuid, numeric) from public, anon, authenticated;
+
 -- ---------- Vendedor da venda (dono corrige depois) -----------------
 
 create or replace function public.definir_vendedor_venda(p_venda uuid, p_vendedor uuid)
@@ -875,7 +893,7 @@ begin
     select * into vd from vendedores where id = p_vendedor and loja_id = v.loja_id;
     if not found then raise exception 'Vendedor não encontrado.'; end if;
     update vendas set vendedor_cad_id = vd.id, vendedor_nome = vd.nome,
-           comissao = round(total * vd.comissao_pct / 100, 2)
+           comissao = comissao_vendedor(p_venda, vd.comissao_pct)
      where id = p_venda;
   end if;
 end $$;
@@ -924,8 +942,9 @@ begin
     desconto = v_desc, total = v_total,
     observacao = nullif(trim(p_obs), ''),
     vendedor_cad_id = v_cad, vendedor_nome = v_nome,
-    comissao = case when v_cad is null then 0 else round(v_total * coalesce(v_pct, 0) / 100, 2) end
+    comissao = 0
   where id = p_venda;
+  if v_cad is not null then update vendas set comissao = comissao_vendedor(p_venda, v_pct) where id = p_venda; end if;   -- só roupas
 end $$;
 
 -- ---------- Despesas fixas (repetem todo mês) ----------------------
