@@ -822,4 +822,5 @@ body:has(.caixa) .fab-vender { display: none; }
 .folha { overflow-x: hidden; }
 .folha * { max-width: 100%; }
 input[type="date"].input { min-width: 0; width: 100%; -webkit-appearance: none; appearance: none; text-align: center; }
-html, body { overflow-x: hidden; }
+html { overflow-x: hidden; }
+body { overflow-x: clip; overflow-y: visible; }
